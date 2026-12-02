@@ -71,7 +71,8 @@ return Application::configure(basePath: dirname(__DIR__))
             // diperiksa lewat Custom Header di BiteshipWebhookController.
             'webhook/biteship',
 
-            // Pelacakan durasi atensi seksi (dwell time) dikirim via beacon/fetch keepalive saat exit
+            // Pelacakan kunjungan & durasi atensi seksi (dwell time) dikirim via beacon/fetch keepalive
+            'track/visit',
             'track/dwell',
         ]);
     })

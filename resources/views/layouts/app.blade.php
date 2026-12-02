@@ -381,6 +381,32 @@
 
             window.getRecordDeviceId = getOrSetDeviceId;
             try { getOrSetDeviceId(); } catch (e) {}
+
+            // Verifikasi kunjungan harian manusia (anti-bot: hanya jalan di browser nyata 1x/hari)
+            try {
+                if (!navigator.webdriver && window.screen && screen.width > 0 && screen.height > 0) {
+                    var nowD = new Date();
+                    var todayKey = nowD.getFullYear() + '-' + String(nowD.getMonth() + 1).padStart(2, '0') + '-' + String(nowD.getDate()).padStart(2, '0');
+                    var PING_KEY = 'record_visit_ping_day';
+                    if (localStorage.getItem(PING_KEY) !== todayKey) {
+                        localStorage.setItem(PING_KEY, todayKey);
+                        var visitPayload = JSON.stringify({
+                            webdriver: !!navigator.webdriver,
+                            screen_w: screen.width,
+                            screen_h: screen.height,
+                            landing_page: window.location.pathname,
+                            client_referrer: document.referrer || '',
+                            device_id: window.__recordDeviceId || ''
+                        });
+                        fetch('/track/visit', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                            body: visitPayload,
+                            keepalive: true
+                        }).catch(function () {});
+                    }
+                }
+            } catch (e) {}
         }());
     </script>
     {{-- Skrip dari masing-masing halaman. --}}

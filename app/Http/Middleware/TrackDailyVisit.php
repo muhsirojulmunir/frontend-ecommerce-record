@@ -2,18 +2,18 @@
 
 namespace App\Http\Middleware;
 
-use App\Support\CatatAktivitas;
+use App\Support\TrafficSourceDetector;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Cookie;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Mencatat kunjungan pengunjung (User / Tamu) maksimal 1 kali per orang per hari.
- * Membuka banyak menu/halaman di hari yang sama tidak akan menambah hitungan.
+ * Menangkap identitas visitor & sumber kedatangan (IG, FB, Meta Ads, Google, TikTok, Direct)
+ * pada request halaman pertama. Pencatatan DB dilakukan oleh verifikasi JS (/track/visit)
+ * agar bot/crawler tanpa JavaScript tidak terhitung sebagai pengunjung.
  */
 class TrackDailyVisit
 {
@@ -39,7 +39,7 @@ class TrackDailyVisit
     public function handle(Request $request, Closure $next): Response
     {
         try {
-            $this->recordIfFirstVisitToday($request);
+            $this->captureAttribution($request);
         } catch (\Throwable) {
             // Jangan sampai kegagalan tracking mengganggu pengalaman pengunjung.
         }
@@ -47,7 +47,7 @@ class TrackDailyVisit
         return $next($request);
     }
 
-    private function recordIfFirstVisitToday(Request $request): void
+    private function captureAttribution(Request $request): void
     {
         if (! $request->isMethod('GET') || $request->ajax() || $request->expectsJson()) {
             return;
@@ -57,8 +57,7 @@ class TrackDailyVisit
             return;
         }
 
-        $ua = (string) $request->userAgent();
-        if ($ua === '' || preg_match('/(bot|crawl|spider|slurp|facebookexternalhit|whatsapp|telegrambot|curl\/|wget\/|python-requests|postman|uptime|headless|lighthouse|semrush|ahrefs|bytespider|gptbot|claudebot)/i', $ua)) {
+        if (TrafficSourceDetector::isBot($request->userAgent())) {
             return;
         }
 
@@ -74,24 +73,18 @@ class TrackDailyVisit
         }
         $request->attributes->set('record_vid', $visitorId);
 
-        $today = now()->toDateString();
-
-        // Jika di sesi atau cookie browser sudah tercatat berkunjung hari ini, cukup catat 1x saja.
-        if ($request->session()->get('record_visit_day') === $today || $request->cookie('record_visit_day') === $today) {
+        if (! $request->hasSession()) {
             return;
         }
 
-        $identityKey = $user
-            ? ('u_' . $user->getKey())
-            : ('g_' . md5($visitorId . '|' . $request->ip() . '|' . $ua));
+        $detected = TrafficSourceDetector::detect($request);
+        $existing = $request->session()->get('record_traffic_source');
 
-        $request->session()->put('record_visit_day', $today);
-        Cookie::queue(cookie('record_visit_day', $today, 60 * 24, '/', null, null, true, false, 'Lax'));
-
-        if (! Cache::add("daily_visit_{$today}_{$identityKey}", 1, now()->endOfDay())) {
-            return;
+        // Simpan sumber pertama kali masuk, atau perbarui jika masuk lagi lewat link eksternal / iklan baru
+        if (! is_array($existing) || (($detected['channel'] ?? 'direct') !== 'direct')) {
+            $request->session()->put('record_traffic_source', $detected);
+            $path = '/' . ltrim($request->path(), '/');
+            $request->session()->put('record_landing_page', $path === '//' ? '/' : $path);
         }
-
-        CatatAktivitas::tulisKunjungan($visitorId, $request->path());
     }
 }

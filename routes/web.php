@@ -21,7 +21,8 @@ use Illuminate\Support\Facades\Route;
 
 // â”€â”€â”€ Halaman Publik (bisa diakses siapa saja) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
-// Pelacakan durasi atensi seksi website (dwell time)
+// Pelacakan kunjungan unik terverifikasi manusia & durasi atensi seksi website (dwell time)
+Route::post('/track/visit', [TrackingController::class, 'recordHumanVisit'])->name('track.visit');
 Route::post('/track/dwell', [TrackingController::class, 'recordSectionDwell'])->name('track.dwell');
 
 Route::get('/', [HomeController::class, 'index'])->name('home');

@@ -3,11 +3,87 @@
 namespace App\Http\Controllers;
 
 use App\Support\CatatAktivitas;
+use App\Support\TrafficSourceDetector;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Cookie;
+use Illuminate\Support\Str;
 
 class TrackingController extends Controller
 {
+    /**
+     * Catat kunjungan harian unik (1x per orang per hari) setelah lolos verifikasi anti-bot browser JS.
+     */
+    public function recordHumanVisit(Request $request): JsonResponse
+    {
+        $ua = (string) $request->userAgent();
+        if (TrafficSourceDetector::isBot($ua)) {
+            return response()->json(['status' => 'ignored', 'reason' => 'bot']);
+        }
+
+        // Tolak otomasi browser (Selenium/Playwright/Puppeteer) & request tanpa layar nyata
+        if ($request->boolean('webdriver') || (int) $request->input('screen_w', 0) <= 0 || (int) $request->input('screen_h', 0) <= 0) {
+            return response()->json(['status' => 'ignored', 'reason' => 'automation']);
+        }
+
+        $user = Auth::user();
+        if ($user && in_array($user->role ?? '', ['admin', 'super_admin'], true)) {
+            return response()->json(['status' => 'ignored', 'reason' => 'admin']);
+        }
+
+        $visitorId = $request->cookie('record_vid');
+        if (! is_string($visitorId) || ! preg_match('/^[a-zA-Z0-9_-]{8,64}$/', $visitorId)) {
+            $visitorId = (string) Str::uuid();
+            Cookie::queue(cookie('record_vid', $visitorId, 60 * 24 * 365, '/', null, null, true, false, 'Lax'));
+        }
+        $request->attributes->set('record_vid', $visitorId);
+
+        $today = now()->toDateString();
+        if (
+            ($request->hasSession() && $request->session()->get('record_visit_day') === $today)
+            || $request->cookie('record_visit_day') === $today
+        ) {
+            return response()->json(['status' => 'already_recorded']);
+        }
+
+        $identityKey = $user
+            ? ('u_' . $user->getKey())
+            : ('g_' . md5($visitorId . '|' . $request->ip() . '|' . $ua));
+
+        if ($request->hasSession()) {
+            $request->session()->put('record_visit_day', $today);
+        }
+        Cookie::queue(cookie('record_visit_day', $today, 60 * 24, '/', null, null, true, false, 'Lax'));
+
+        if (! Cache::add("daily_visit_{$today}_{$identityKey}", 1, now()->endOfDay())) {
+            return response()->json(['status' => 'already_recorded']);
+        }
+
+        $sessionSource = $request->hasSession() ? $request->session()->get('record_traffic_source') : null;
+        $clientRef     = trim((string) $request->input('client_referrer', ''));
+        $source        = (is_array($sessionSource) && ! empty($sessionSource['channel']))
+            ? $sessionSource
+            : TrafficSourceDetector::detect($request, $clientRef);
+
+        if ($request->hasSession() && ! is_array($sessionSource)) {
+            $request->session()->put('record_traffic_source', $source);
+        }
+
+        $landingPage = (string) ($request->hasSession() ? $request->session()->get('record_landing_page') : '');
+        if ($landingPage === '') {
+            $landingPage = trim((string) $request->input('landing_page', '/')) ?: '/';
+        }
+
+        CatatAktivitas::tulisKunjungan($visitorId, $landingPage, $source, true);
+
+        return response()->json([
+            'status' => 'recorded',
+            'source' => $source['channel'] ?? 'direct',
+        ]);
+    }
+
     /**
      * Catat durasi waktu pengunjung (dwell time) melihat seksi tertentu di website.
      * Menerima payload batch (array 'items' atau 'events') maupun single object.

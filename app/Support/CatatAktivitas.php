@@ -37,6 +37,12 @@ class CatatAktivitas
             if (is_string($visitorId) && $visitorId !== '') {
                 $metadataPerangkat['visitor_id'] = $visitorId;
             }
+            if ($request && $request->hasSession()) {
+                $sessionSource = $request->session()->get('record_traffic_source');
+                if (is_array($sessionSource) && ! empty($sessionSource['channel']) && ! isset($properti['source'])) {
+                    $metadataPerangkat['source'] = $sessionSource;
+                }
+            }
             $propertiLengkap = array_merge($metadataPerangkat, $properti ?: []);
 
             DB::table('activity_log')->insert([
@@ -188,26 +194,41 @@ class CatatAktivitas
     }
 
     /**
-     * Catat kunjungan harian unik (1x per orang per hari).
+     * Catat kunjungan harian unik (1x per orang per hari) yang sudah terverifikasi browser manusia.
      */
-    public static function tulisKunjungan(string $visitorId, string $landingPath = '/'): void
-    {
+    public static function tulisKunjungan(
+        string $visitorId,
+        string $landingPath = '/',
+        array $source = [],
+        bool $verifiedHuman = true
+    ): void {
         $path = '/' . ltrim($landingPath, '/');
         if ($path === '//') {
             $path = '/';
         }
 
+        $sourceLabel = (string) ($source['label'] ?? '');
+        $sourceSuffix = $sourceLabel !== '' ? " — Sumber: {$sourceLabel}" : '';
+
         $pelaku = Auth::user();
-        $label  = $pelaku ? "Customer {$pelaku->name} mengunjungi website ({$path})" : "Pengunjung tamu mengunjungi website ({$path})";
+        $label  = $pelaku
+            ? "Customer {$pelaku->name} mengunjungi website ({$path}){$sourceSuffix}"
+            : "Pengunjung tamu mengunjungi website ({$path}){$sourceSuffix}";
+
+        $properti = [
+            'visitor_id'     => $visitorId,
+            'landing_page'   => $path,
+            'verified_human' => $verifiedHuman,
+        ];
+        if (! empty($source)) {
+            $properti['source'] = $source;
+        }
 
         self::tulis(
             grup: 'kunjungan',
             keterangan: $label,
             subjek: $pelaku,
-            properti: [
-                'visitor_id'   => $visitorId,
-                'landing_page' => $path,
-            ],
+            properti: $properti,
             peristiwa: 'visit'
         );
     }
