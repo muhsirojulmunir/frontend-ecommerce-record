@@ -28,11 +28,15 @@ class CatatAktivitas
             $pelaku = Auth::user();
             $request = request();
             $userAgent = $request ? $request->userAgent() : null;
+            $visitorId = $request ? ($request->attributes->get('record_vid') ?: $request->cookie('record_vid')) : null;
             $metadataPerangkat = [
                 'ip'         => $request ? $request->ip() : null,
                 'user_agent' => $userAgent,
                 'device'     => self::parseDevice($userAgent),
             ];
+            if (is_string($visitorId) && $visitorId !== '') {
+                $metadataPerangkat['visitor_id'] = $visitorId;
+            }
             $propertiLengkap = array_merge($metadataPerangkat, $properti ?: []);
 
             DB::table('activity_log')->insert([
@@ -180,6 +184,31 @@ class CatatAktivitas
                 'role'   => $user?->role ?? 'customer',
             ],
             peristiwa: $aksi
+        );
+    }
+
+    /**
+     * Catat kunjungan harian unik (1x per orang per hari).
+     */
+    public static function tulisKunjungan(string $visitorId, string $landingPath = '/'): void
+    {
+        $path = '/' . ltrim($landingPath, '/');
+        if ($path === '//') {
+            $path = '/';
+        }
+
+        $pelaku = Auth::user();
+        $label  = $pelaku ? "Customer {$pelaku->name} mengunjungi website ({$path})" : "Pengunjung tamu mengunjungi website ({$path})";
+
+        self::tulis(
+            grup: 'kunjungan',
+            keterangan: $label,
+            subjek: $pelaku,
+            properti: [
+                'visitor_id'   => $visitorId,
+                'landing_page' => $path,
+            ],
+            peristiwa: 'visit'
         );
     }
 
