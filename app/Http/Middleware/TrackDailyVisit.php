@@ -85,6 +85,9 @@ class TrackDailyVisit
             $request->session()->put('record_traffic_source', $detected);
             $path = '/' . ltrim($request->path(), '/');
             $request->session()->put('record_landing_page', $path === '//' ? '/' : $path);
+            Cookie::queue(cookie('record_src', json_encode($detected), 60 * 24 * 7, '/', null, null, true, false, 'Lax'));
+        } elseif (! $request->cookie('record_src')) {
+            Cookie::queue(cookie('record_src', json_encode($existing), 60 * 24 * 7, '/', null, null, true, false, 'Lax'));
         }
     }
 }

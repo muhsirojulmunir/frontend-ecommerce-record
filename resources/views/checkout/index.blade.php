@@ -858,9 +858,17 @@
                     return new Intl.NumberFormat('id-ID').format(Math.max(0, Math.round(nilai)));
                 },
 
+                getEffectiveVoucherDiscount() {
+                    if (this.voucherStatus !== 'benar') return 0;
+                    if (this.voucherDiscountType === 'shipping') {
+                        return Math.min(this.nominalVoucher, this.getCourierCost());
+                    }
+                    return Math.min(this.diskonVoucher, Math.max(0, this.subtotalBarang - this.diskonReferal));
+                },
+
                 /** Total yang harus dibayar: harga barang − diskon + ongkos kirim. */
                 getTotal() {
-                    return Math.max(0, this.subtotalBarang - this.diskonReferal - this.diskonVoucher + this.getCourierCost());
+                    return Math.max(0, this.subtotalBarang - this.diskonReferal - this.getEffectiveVoucherDiscount() + this.getCourierCost());
                 },
 
                 // ── Ubah jumlah langsung dari checkout ───────────────────
@@ -970,6 +978,7 @@
                 // ─── Kode voucher ───────────────────────────────────────────
                 kodeVoucher: @json($autoVoucher?->code ?? ''),
                 voucherStatus: 'kosong',   // kosong | benar | salah
+                voucherDiscountType: 'fixed', // fixed | shipping
                 voucherPesan: '',
                 nominalVoucher: 0,
                 diskonVoucher: 0,
@@ -995,32 +1004,38 @@
                         const data = await res.json();
 
                         if (data.sah) {
-                            this.voucherStatus  = 'benar';
-                            this.nominalVoucher = data.nominal;
-                            this.diskonVoucher  = Math.min(data.diskon, Math.max(0, this.subtotalBarang - this.diskonReferal));
-                            this.voucherPesan   = data.pesan || '';
+                            this.voucherStatus       = 'benar';
+                            this.voucherDiscountType = data.discount_type || 'fixed';
+                            this.nominalVoucher      = data.nominal;
+                            this.diskonVoucher       = this.voucherDiscountType === 'shipping'
+                                ? Math.min(data.nominal, this.getCourierCost())
+                                : Math.min(data.diskon, Math.max(0, this.subtotalBarang - this.diskonReferal));
+                            this.voucherPesan        = data.pesan || '';
                         } else {
-                            this.voucherStatus  = 'salah';
-                            this.voucherPesan   = data.alasan || 'Kode voucher tidak valid.';
-                            this.diskonVoucher  = 0;
-                            this.nominalVoucher = 0;
+                            this.voucherStatus       = 'salah';
+                            this.voucherDiscountType = 'fixed';
+                            this.voucherPesan        = data.alasan || 'Kode voucher tidak valid.';
+                            this.diskonVoucher       = 0;
+                            this.nominalVoucher      = 0;
                         }
                     } catch (e) {
-                        this.voucherStatus = 'salah';
-                        this.voucherPesan  = 'Gagal memeriksa kode voucher. Periksa koneksi internetmu.';
-                        this.diskonVoucher = 0;
-                        this.nominalVoucher = 0;
+                        this.voucherStatus       = 'salah';
+                        this.voucherDiscountType = 'fixed';
+                        this.voucherPesan        = 'Gagal memeriksa kode voucher. Periksa koneksi internetmu.';
+                        this.diskonVoucher       = 0;
+                        this.nominalVoucher      = 0;
                     }
 
                     this.memeriksaVoucher = false;
                 },
 
                 lepasVoucher() {
-                    this.kodeVoucher    = '';
-                    this.voucherStatus  = 'kosong';
-                    this.voucherPesan   = '';
-                    this.nominalVoucher = 0;
-                    this.diskonVoucher  = 0;
+                    this.kodeVoucher         = '';
+                    this.voucherStatus       = 'kosong';
+                    this.voucherDiscountType = 'fixed';
+                    this.voucherPesan        = '';
+                    this.nominalVoucher      = 0;
+                    this.diskonVoucher       = 0;
                 },
 
                 {{-- Semua langkah harus beres, mulai dari kontak --}}
@@ -1620,9 +1635,23 @@
 
                     <div class="voucher-berhasil" x-show="voucherStatus === 'benar'" x-cloak>
                         <i class="fa-solid fa-circle-check text-emerald-600"></i>
-                        <span>
+                        <span x-show="voucherDiscountType !== 'shipping'">
                             Voucher <strong x-text="kodeVoucher"></strong> berhasil dipasang! Kamu hemat
-                            <strong x-text="formatPrice(diskonVoucher)"></strong>.
+                            <strong x-text="formatPrice(getEffectiveVoucherDiscount())"></strong>.
+                        </span>
+                        <span x-show="voucherDiscountType === 'shipping'" x-cloak>
+                            Voucher Gratis Ongkir <strong x-text="kodeVoucher"></strong> aktif!
+                            <template x-if="getCourierCost() > 0">
+                                <span>
+                                    Ongkir dipotong <strong x-text="formatPrice(getEffectiveVoucherDiscount())"></strong>
+                                    <template x-if="getCourierCost() > nominalVoucher">
+                                        <span>(sisa ongkir <strong x-text="formatPrice(getCourierCost() - nominalVoucher)"></strong> dibayar pembeli)</span>
+                                    </template>.
+                                </span>
+                            </template>
+                            <template x-if="getCourierCost() <= 0">
+                                <span>Potongan ongkir s/d <strong x-text="formatPrice(nominalVoucher)"></strong> — pilih kurir untuk menerapkan.</span>
+                            </template>
                         </span>
                         <button type="button" @click="lepasVoucher()" class="voucher-lepas">Lepas</button>
                     </div>
@@ -1708,12 +1737,12 @@
                     </div>
                     {{-- Potongan voucher hanya muncul kalau kodenya memang terpakai --}}
                     <div class="flex justify-between font-semibold text-emerald-600"
-                         x-show="voucherStatus === 'benar' && diskonVoucher > 0" x-cloak>
+                         x-show="voucherStatus === 'benar' && getEffectiveVoucherDiscount() > 0" x-cloak>
                         <span>
-                            Potongan voucher
+                            <span x-text="voucherDiscountType === 'shipping' ? 'Potongan ongkir' : 'Potongan voucher'"></span>
                             <span class="text-[10px] text-emerald-500" x-text="'(' + kodeVoucher + ')'"></span>
                         </span>
-                        <span x-text="'- ' + formatPrice(diskonVoucher)"></span>
+                        <span x-text="'- ' + formatPrice(getEffectiveVoucherDiscount())"></span>
                     </div>
 
                     <div class="flex justify-between font-semibold text-gray-400">

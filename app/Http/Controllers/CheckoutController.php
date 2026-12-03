@@ -425,7 +425,7 @@ class CheckoutController extends Controller
 
         if ($request->filled('voucher_code')) {
             $kodeVoucherInput = strtoupper(trim($request->input('voucher_code')));
-            $voucherModel     = Voucher::with('category')->where('code', $kodeVoucherInput)->first();
+            $voucherModel     = Voucher::with(['category', 'excludedCategory'])->where('code', $kodeVoucherInput)->first();
 
             if (! $voucherModel) {
                 return back()->withInput()->with('error', 'Kode voucher tidak ditemukan.');
@@ -440,11 +440,20 @@ class CheckoutController extends Controller
                 return back()->withInput()->with('error', 'Kode voucher ini milik akun pengguna lain.');
             }
 
-            $sisaSubtotal = max(0, (float) $cart->total_terpilih - $diskon);
+            $sisaSubtotal     = max(0, (float) $cart->total_terpilih - $diskon);
+            $cartItemsDipilih = $this->cartService->itemTerpilih();
+            $eligibleItems    = $cartItemsDipilih;
 
-            // Jika voucher terikat ke kategori tertentu
-            if ($voucherModel->category_id) {
-                $cartItemsDipilih = $this->cartService->itemTerpilih();
+            if ($voucherModel->excluded_category_id) {
+                $eligibleItems = $cartItemsDipilih->filter(function ($item) use ($voucherModel) {
+                    return (int) $item->product?->category_id !== (int) $voucherModel->excluded_category_id;
+                });
+
+                if ($eligibleItems->isEmpty()) {
+                    $namaDikecualikan = $voucherModel->excludedCategory ? $voucherModel->excludedCategory->name : 'kategori yang dikecualikan';
+                    return back()->withInput()->with('error', "Kode voucher tidak berlaku untuk produk dalam kategori {$namaDikecualikan}.");
+                }
+            } elseif ($voucherModel->category_id) {
                 $eligibleItems = $cartItemsDipilih->filter(function ($item) use ($voucherModel) {
                     return (int) $item->product?->category_id === (int) $voucherModel->category_id;
                 });
@@ -453,7 +462,13 @@ class CheckoutController extends Controller
                     $namaKategori = $voucherModel->category ? $voucherModel->category->name : 'kategori khusus';
                     return back()->withInput()->with('error', "Kode voucher hanya berlaku untuk produk dalam kategori {$namaKategori}.");
                 }
+            }
 
+            if ($voucherModel->isFreeShipping()) {
+                // Voucher Gratis Ongkir: maksimal memotong sebesar nominal voucher (mis. 30rb),
+                // jika ongkir lebih besar dari 30rb, selisihnya tetap dibayar pembeli.
+                $diskonVoucher = min((float) $voucherModel->amount, (float) $courierCost);
+            } elseif ($voucherModel->category_id || $voucherModel->excluded_category_id) {
                 $subtotalKategori = (float) $eligibleItems->sum(fn ($item) => (float) $item->subtotal);
                 $diskonVoucher = min((float) $voucherModel->amount, $subtotalKategori, $sisaSubtotal);
             } else {
@@ -546,6 +561,23 @@ class CheckoutController extends Controller
                     $deviceInfo  = \App\Support\DeviceDetector::detect($userAgent);
                     $deviceLabel = $deviceInfo['formatted'] ?? 'Perangkat Browser';
 
+                    $sessionSrc = $request->hasSession() ? $request->session()->get('record_traffic_source') : null;
+                    if (! is_array($sessionSrc) && $request->cookie('record_src')) {
+                        $decoded = json_decode((string) $request->cookie('record_src'), true);
+                        if (is_array($decoded)) {
+                            $sessionSrc = $decoded;
+                        }
+                    }
+                    if (! is_array($sessionSrc) || empty($sessionSrc['channel'])) {
+                        $sessionSrc = \App\Support\TrafficSourceDetector::detect($request);
+                    }
+
+                    $trafficSource   = (string) ($sessionSrc['channel'] ?? 'direct');
+                    $trafficLabel    = $trafficSource === 'direct'
+                        ? 'Website Sendiri (Direct)'
+                        : (string) ($sessionSrc['label'] ?? ucfirst($trafficSource));
+                    $trafficCampaign = ! empty($sessionSrc['campaign']) ? (string) $sessionSrc['campaign'] : null;
+
                     $voucherModel->recordPromoUsage(
                         userId: (int) Auth::id(),
                         orderId: (int) $order->id,
@@ -553,7 +585,10 @@ class CheckoutController extends Controller
                         deviceLabel: $deviceLabel,
                         ipAddress: $ipAddress,
                         userAgent: $userAgent,
-                        discountAmount: (int) $diskonVoucher
+                        discountAmount: (int) $diskonVoucher,
+                        trafficSource: $trafficSource,
+                        trafficLabel: $trafficLabel,
+                        trafficCampaign: $trafficCampaign
                     );
                 } else {
                     $voucherModel->markAsUsed(Auth::id(), $order->id);

@@ -11,6 +11,7 @@ class Voucher extends Model
     protected $fillable = [
         'code',
         'type',
+        'discount_type',
         'amount',
         'total_quota',
         'used_count',
@@ -24,6 +25,7 @@ class Voucher extends Model
         'batch_label',
         'created_by',
         'category_id',
+        'excluded_category_id',
         'reserved_for',
         'reserved_until',
     ];
@@ -31,16 +33,17 @@ class Voucher extends Model
     protected function casts(): array
     {
         return [
-            'category_id'      => 'integer',
-            'amount'           => 'integer',
-            'total_quota'      => 'integer',
-            'used_count'       => 'integer',
-            'limit_per_user'   => 'integer',
-            'limit_per_device' => 'integer',
-            'is_used'          => 'boolean',
-            'used_at'          => 'datetime',
-            'expires_at'       => 'datetime',
-            'reserved_until'   => 'datetime',
+            'category_id'          => 'integer',
+            'excluded_category_id' => 'integer',
+            'amount'               => 'integer',
+            'total_quota'          => 'integer',
+            'used_count'           => 'integer',
+            'limit_per_user'       => 'integer',
+            'limit_per_device'     => 'integer',
+            'is_used'              => 'boolean',
+            'used_at'              => 'datetime',
+            'expires_at'           => 'datetime',
+            'reserved_until'       => 'datetime',
         ];
     }
 
@@ -54,6 +57,11 @@ class Voucher extends Model
     public function category(): BelongsTo
     {
         return $this->belongsTo(Category::class);
+    }
+
+    public function excludedCategory(): BelongsTo
+    {
+        return $this->belongsTo(Category::class, 'excluded_category_id');
     }
 
     public function usedByUser(): BelongsTo
@@ -139,6 +147,21 @@ class Voucher extends Model
         return ($this->type ?? 'single') === 'promo';
     }
 
+    public function isFreeShipping(): bool
+    {
+        return ($this->discount_type ?? 'fixed') === 'shipping';
+    }
+
+    public function hasUnlimitedPerUser(): bool
+    {
+        return $this->limit_per_user === null || (int) $this->limit_per_user <= 0;
+    }
+
+    public function hasUnlimitedPerDevice(): bool
+    {
+        return $this->limit_per_device === null || (int) $this->limit_per_device <= 0;
+    }
+
     public function getStatusLabelAttribute(): string
     {
         if ($this->isPromo()) {
@@ -182,22 +205,24 @@ class Voucher extends Model
                 ];
             }
 
-            if ($userId) {
+            if ($userId && ! $this->hasUnlimitedPerUser()) {
                 $userUsageCount = $this->usages()->where('user_id', $userId)->count();
-                if ($userUsageCount >= ($this->limit_per_user ?? 1)) {
+                $maxUser = (int) $this->limit_per_user;
+                if ($userUsageCount >= $maxUser) {
                     return [
                         'valid'   => false,
-                        'message' => 'Akun Anda sudah pernah menggunakan voucher ' . $this->code . ' (maksimal 1x per akun).',
+                        'message' => "Akun Anda sudah pernah menggunakan voucher {$this->code} (maksimal {$maxUser}x per akun).",
                     ];
                 }
             }
 
-            if (!empty($deviceId)) {
+            if (! empty($deviceId) && ! $this->hasUnlimitedPerDevice()) {
                 $deviceUsageCount = $this->usages()->where('device_id', $deviceId)->count();
-                if ($deviceUsageCount >= ($this->limit_per_device ?? 1)) {
+                $maxDevice = (int) $this->limit_per_device;
+                if ($deviceUsageCount >= $maxDevice) {
                     return [
                         'valid'   => false,
-                        'message' => 'Perangkat ini sudah pernah menggunakan voucher ' . $this->code . ' (maksimal 1x per perangkat).',
+                        'message' => "Perangkat ini sudah pernah menggunakan voucher {$this->code} (maksimal {$maxDevice}x per perangkat).",
                     ];
                 }
             }
@@ -225,16 +250,22 @@ class Voucher extends Model
         ?string $deviceLabel,
         ?string $ipAddress,
         ?string $userAgent,
-        int $discountAmount
+        int $discountAmount,
+        ?string $trafficSource = null,
+        ?string $trafficLabel = null,
+        ?string $trafficCampaign = null
     ): VoucherUsage {
         $usage = $this->usages()->create([
-            'user_id'         => $userId,
-            'order_id'        => $orderId,
-            'device_id'       => $deviceId ?: 'unknown',
-            'device_label'    => $deviceLabel,
-            'ip_address'      => $ipAddress,
-            'user_agent'      => $userAgent,
-            'discount_amount' => $discountAmount,
+            'user_id'          => $userId,
+            'order_id'         => $orderId,
+            'device_id'        => $deviceId ?: 'unknown',
+            'device_label'     => $deviceLabel,
+            'ip_address'       => $ipAddress,
+            'user_agent'       => $userAgent,
+            'traffic_source'   => $trafficSource,
+            'traffic_label'    => $trafficLabel,
+            'traffic_campaign' => $trafficCampaign,
+            'discount_amount'  => $discountAmount,
         ]);
 
         $this->increment('used_count');

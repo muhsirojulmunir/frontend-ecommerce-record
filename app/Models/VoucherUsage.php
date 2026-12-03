@@ -15,6 +15,9 @@ class VoucherUsage extends Model
         'device_label',
         'ip_address',
         'user_agent',
+        'traffic_source',
+        'traffic_label',
+        'traffic_campaign',
         'discount_amount',
     ];
 
