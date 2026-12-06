@@ -354,6 +354,99 @@
                     </div>
                 @endif
 
+                {{-- Banner Klaim Voucher Kampanye (berlaku untuk tamu & user login) --}}
+                @if(isset($campaignVoucher) && $campaignVoucher)
+                    @if($campaignVoucher->appliesToProduct($product))
+                        <div
+                            x-data="{
+                                claimed: {{ ($claimedVoucherCode ?? '') === $campaignVoucher->code ? 'true' : 'false' }},
+                                loading: false,
+                                msg: '',
+                                async klaimVoucher() {
+                                    if (this.loading || this.claimed) return;
+                                    this.loading = true;
+                                    this.msg = '';
+                                    try {
+                                        const devId = window.getRecordDeviceId ? window.getRecordDeviceId() : (window.__recordDeviceId || '');
+                                        const res = await fetch('{{ route('voucher.klaim') }}', {
+                                            method: 'POST',
+                                            headers: {
+                                                'Content-Type': 'application/json',
+                                                'Accept': 'application/json',
+                                                'X-CSRF-TOKEN': document.querySelector('meta[name=csrf-token]')?.content || '',
+                                                'X-Device-Id': devId,
+                                            },
+                                            body: JSON.stringify({ kode: '{{ $campaignVoucher->code }}', device_id: devId }),
+                                            credentials: 'same-origin',
+                                        });
+                                        const data = await res.json();
+                                        if (res.ok && data.ok) {
+                                            this.claimed = true;
+                                            this.msg = data.pesan || 'Voucher berhasil diklaim!';
+                                        } else {
+                                            this.msg = data.pesan || 'Voucher belum dapat diklaim.';
+                                        }
+                                    } catch (e) {
+                                        this.msg = 'Gagal menghubungi server. Coba lagi.';
+                                    } finally {
+                                        this.loading = false;
+                                    }
+                                }
+                            }"
+                            class="rounded-md border p-3.5 transition-colors"
+                            :class="claimed ? 'bg-emerald-50 border-emerald-300' : 'bg-amber-50/70 border-amber-300'"
+                        >
+                            <div class="flex items-center justify-between gap-3">
+                                <div class="flex items-start gap-2.5 min-w-0">
+                                    <span class="w-8 h-8 rounded-md flex items-center justify-center shrink-0 text-sm"
+                                          :class="claimed ? 'bg-emerald-600 text-white' : 'bg-accent text-white'">
+                                        <i class="fa-solid {{ $campaignVoucher->isFreeShipping() ? 'fa-truck-fast' : 'fa-ticket' }}"></i>
+                                    </span>
+                                    <div class="min-w-0">
+                                        <p class="text-xs font-black uppercase tracking-wide"
+                                           :class="claimed ? 'text-emerald-900' : 'text-slate-900'">
+                                            {{ $campaignVoucher->isFreeShipping()
+                                                ? 'Gratis Ongkir s/d ' . $campaignVoucher->formatted_amount
+                                                : 'Promo Voucher ' . $campaignVoucher->formatted_amount }}
+                                        </p>
+                                        <p class="text-[11px] text-slate-600 leading-snug mt-0.5">
+                                            @if($campaignVoucher->isFreeShipping())
+                                                Ongkir ≤ {{ $campaignVoucher->formatted_amount }} jadi Rp 0, selebihnya bayar selisih.
+                                            @else
+                                                Potongan langsung di halaman checkout.
+                                            @endif
+                                        </p>
+                                    </div>
+                                </div>
+
+                                <button type="button"
+                                    @click="klaimVoucher()"
+                                    :disabled="loading || claimed"
+                                    class="shrink-0 px-3.5 py-2 rounded-sm text-[11px] font-black uppercase tracking-wider transition cursor-pointer disabled:cursor-default"
+                                    :class="claimed
+                                        ? 'bg-emerald-600 text-white'
+                                        : 'bg-primary hover:bg-primary-light text-white shadow-xs'">
+                                    <span x-show="!claimed && !loading">Klaim Disini</span>
+                                    <span x-show="loading" x-cloak>Menyimpan...</span>
+                                    <span x-show="claimed" x-cloak><i class="fa-solid fa-check mr-1"></i>Terklaim</span>
+                                </button>
+                            </div>
+                            <p x-show="msg" x-cloak x-text="msg" class="text-[11px] font-semibold mt-2"
+                               :class="claimed ? 'text-emerald-700' : 'text-rose-600'"></p>
+                            <p x-show="claimed && !msg" x-cloak class="text-[11px] font-semibold text-emerald-700 mt-1.5">
+                                <i class="fa-solid fa-circle-check mr-1"></i>Kode <strong>{{ $campaignVoucher->code }}</strong> tersimpan &amp; otomatis dipakai saat checkout.
+                            </p>
+                        </div>
+                    @elseif($campaignVoucher->excludedCategory)
+                        <div class="rounded-md border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-[11px] text-slate-600 flex items-start gap-2">
+                            <i class="fa-solid fa-circle-info text-slate-400 mt-0.5 shrink-0"></i>
+                            <span>
+                                Produk kategori <strong>{{ $product->category->name }}</strong> belum mendapat {{ $campaignVoucher->isFreeShipping() ? 'Gratis Ongkir s/d ' . $campaignVoucher->formatted_amount : 'promo' }} jika dibeli sendirian — campur dengan produk kategori lain di keranjang untuk mengaktifkan subsidinya.
+                            </span>
+                        </div>
+                    @endif
+                @endif
+
                 <!-- Form Tambah ke Keranjang -->
                 {{-- Tombol 'Beli Sekarang' tetap submit normal (langsung redirect ke checkout); hanya tombol 'Masukkan Keranjang' yang dicegat lewat AJAX di bawah --}}
                 <form action="{{ route('cart.store') }}" method="POST" class="space-y-6"

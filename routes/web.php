@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\ProductController;
@@ -83,8 +83,9 @@ Route::middleware('throttle:30,1')->group(function () {
 
     // Pemeriksaan kode referal saat checkout.
     Route::get('/referal/periksa', [ReferralController::class, 'periksa'])->name('referal.periksa');
-    // Pemeriksaan kode voucher saat checkout.
+    // Pemeriksaan kode voucher saat checkout & klaim kampanye dari halaman produk.
     Route::get('/voucher/periksa', [VoucherController::class, 'periksa'])->name('voucher.periksa');
+    Route::post('/voucher/klaim', [VoucherController::class, 'klaim'])->name('voucher.klaim');
 });
 
 // Menyegarkan token CSRF pada halaman yang lama dibiarkan terbuka (mis. checkout).

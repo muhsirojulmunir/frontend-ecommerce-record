@@ -102,7 +102,7 @@ class OrderController extends Controller
          * kurir mana pun, jadi menanyakannya ke Biteship hanya membuang Rp 10
          * per percobaan dan tetap berujung gagal.
          */
-        if (preg_match('/^(REC-|REC0)/i', trim($order->tracking_number))) {
+        if (preg_match('/^(REC-|REC0|RTR-BITESHIP-)/i', trim($order->tracking_number))) {
             return response()->json([
                 'success'         => true,
                 'fallback'        => true,
@@ -113,7 +113,7 @@ class OrderController extends Controller
             ]);
         }
 
-        $apiKey = env('BITESHIP_API_KEY');
+        $apiKey = config('services.biteship.api_key', env('BITESHIP_API_KEY'));
         if (!$apiKey) {
             return response()->json(['success' => false, 'message' => 'Layanan tracking belum dikonfigurasi.']);
         }
@@ -133,20 +133,47 @@ class OrderController extends Controller
             return response()->json($tersimpan);
         }
 
-        $isProduction = env('BITESHIP_IS_PRODUCTION', false);
-        $baseUrl = $isProduction
-            ? 'https://api.biteship.com/v1'
-            : 'https://api.biteship.com/v1'; // Biteship tracking pakai URL yang sama di sandbox
+        $baseUrl   = rtrim((string) env('BITESHIP_API_URL', 'https://api.biteship.com/v1'), '/');
+        $kodeKurir = $this->resolveBiteshipCourierCode($order->courier_code, $order->courier);
 
         try {
+            $endpoint = $kodeKurir
+                ? $baseUrl . '/trackings/' . urlencode($order->tracking_number) . '/couriers/' . urlencode($kodeKurir)
+                : $baseUrl . '/trackings/' . urlencode($order->tracking_number);
+
             $response = Http::timeout(8)
                 ->withHeaders([
                     'Authorization' => 'Bearer ' . $apiKey,
                     'Content-Type'  => 'application/json',
                 ])
-                ->get($baseUrl . '/trackings/' . $order->tracking_number);
+                ->get($endpoint);
 
             $data = $response->json();
+
+            // Jika tracking waybill+kurir belum siap tapi biteship_order_id tersedia, ambil detail order Biteship
+            if ((!$response->successful() || empty($data['success'])) && filled($order->biteship_order_id)) {
+                $orderRes = Http::timeout(8)
+                    ->withHeaders([
+                        'Authorization' => 'Bearer ' . $apiKey,
+                        'Content-Type'  => 'application/json',
+                    ])
+                    ->get($baseUrl . '/orders/' . urlencode($order->biteship_order_id));
+
+                if ($orderRes->successful() && !empty($orderRes->json()['success'])) {
+                    $orderData = $orderRes->json();
+                    $data = [
+                        'success'           => true,
+                        'status'            => $orderData['status'] ?? $order->status,
+                        'history'           => $orderData['courier']['history'] ?? ($orderData['history'] ?? []),
+                        'origin'            => $orderData['origin'] ?? [],
+                        'destination'       => $orderData['destination'] ?? [],
+                        'link'              => $orderData['courier']['link'] ?? ($orderData['link'] ?? null),
+                        'proof_of_delivery' => $orderData['destination']['proof_of_delivery'] ?? ($orderData['proof_of_delivery'] ?? []),
+                        'courier'           => $orderData['courier'] ?? [],
+                    ];
+                    $response = $orderRes;
+                }
+            }
 
             if (!$response->successful() || empty($data['success'])) {
                 // Fallback: tampilkan info statis berdasarkan status pesanan
@@ -160,31 +187,40 @@ class OrderController extends Controller
                 ]);
             }
 
-            // Normalisasi history dari Biteship
+            // Normalisasi history dari Biteship (terbaru di atas agar history[0] selalu status terkini)
             $history = collect($data['history'] ?? [])
                 ->map(fn ($h) => [
-                    'time'        => $h['updated_time'] ?? $h['timestamp'] ?? null,
+                    'time'        => $h['updated_at'] ?? $h['updated_time'] ?? $h['timestamp'] ?? null,
                     'status'      => $h['status'] ?? '',
                     'description' => $h['note'] ?? $h['description'] ?? '',
                     'location'    => $h['location'] ?? '',
                 ])
+                ->reverse()
                 ->values()
                 ->toArray();
 
+            $liveStatus = $data['status'] ?? $data['courier']['status'] ?? $order->status;
+            if ($liveStatus === 'delivered' && $order->delivered_at === null) {
+                $order->delivered_at = now();
+                $order->save();
+            }
+
             $jawaban = [
-                'success'         => true,
-                'tracking_number' => $order->tracking_number,
-                'courier'         => $order->courier,
-                'status'          => $data['courier']['status'] ?? $order->status,
-                'status_label'    => $data['courier']['status_description'] ?? null,
-                'history'         => $history,
-                'origin'          => $data['origin'] ?? [],
+                'success'           => true,
+                'tracking_number'   => $order->tracking_number,
+                'courier'           => $order->courier,
+                'status'            => $liveStatus,
+                'status_label'      => $data['courier']['status_description'] ?? null,
+                'history'           => $history,
+                'origin'            => $data['origin'] ?? [],
                 'destination'       => $data['destination'] ?? [],
-                'link'              => $data['link'] ?? null,
+                'link'              => $data['link'] ?? $data['courier']['link'] ?? null,
                 'foto_bukti'        => $data['proof_of_delivery']['link'] ?? $data['destination']['proof_of_delivery']['link'] ?? null,
-                'penerima_nama'     => $data['proof_of_delivery']['recipient_name'] ?? $data['proof_of_delivery']['note'] ?? null,
+                'penerima_nama'     => $data['proof_of_delivery']['recipient_name'] ?? $data['proof_of_delivery']['note'] ?? $data['destination']['proof_of_delivery']['note'] ?? null,
                 'driver_name'       => $data['courier']['driver_name'] ?? $data['courier']['name'] ?? null,
                 'driver_phone'      => $data['courier']['driver_phone'] ?? $data['courier']['phone'] ?? null,
+                'driver_plate'      => $data['courier']['driver_plate_number'] ?? null,
+                'delivered_at'      => $order->delivered_at?->toIso8601String(),
             ];
 
             // Hanya jawaban yang benar-benar dari Biteship yang disinggahkan.
@@ -206,6 +242,54 @@ class OrderController extends Controller
                 'history'         => $this->generateFallbackHistory($order),
             ]);
         }
+    }
+
+    private function resolveBiteshipCourierCode(?string $courierCode, ?string $courierName): ?string
+    {
+        if (filled($courierCode)) {
+            $kode = strtolower(trim(explode(':', $courierCode)[0]));
+            return match ($kode) {
+                'gosend', 'go-send'           => 'gojek',
+                'grabexpress', 'grab-express' => 'grab',
+                'j&t', 'j & t'                => 'jnt',
+                default                       => $kode !== '' ? $kode : null,
+            };
+        }
+
+        if (blank($courierName)) {
+            return null;
+        }
+
+        $bersih = strtolower(trim($courierName));
+        $peta = [
+            'jnt'       => ['j&t', 'jnt', 'j & t'],
+            'jne'       => ['jne'],
+            'sicepat'   => ['sicepat', 'si cepat'],
+            'anteraja'  => ['anteraja', 'anter aja'],
+            'pos'       => ['pos indonesia', 'pos ind', 'posind'],
+            'tiki'      => ['tiki'],
+            'ninja'     => ['ninja'],
+            'lion'      => ['lion'],
+            'idexpress' => ['id express', 'idexpress', 'ide'],
+            'sap'       => ['sap'],
+            'wahana'    => ['wahana'],
+            'rpx'       => ['rpx'],
+            'gojek'     => ['gojek', 'gosend', 'go-send'],
+            'grab'      => ['grab'],
+            'paxel'     => ['paxel'],
+            'lalamove'  => ['lalamove'],
+            'spx'       => ['spx', 'shopee express'],
+        ];
+
+        foreach ($peta as $kode => $kataKunci) {
+            foreach ($kataKunci as $kata) {
+                if (str_contains($bersih, $kata)) {
+                    return $kode;
+                }
+            }
+        }
+
+        return null;
     }
 
     /**

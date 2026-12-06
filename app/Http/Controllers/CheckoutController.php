@@ -118,6 +118,28 @@ class CheckoutController extends Controller
         $kontakLengkap = $this->kontakLengkap();
         $sudahLogin    = Auth::check();
 
+        // Ambil voucher yang sudah diklaim pengunjung (berlaku sejak masih tamu lewat session/cookie)
+        $autoVoucher = null;
+        $claimedCode = session('claimed_voucher_code') ?: request()->cookie('record_claimed_voucher');
+        if (filled($claimedCode)) {
+            $candidate = Voucher::with(['category', 'excludedCategory'])
+                ->where('code', strtoupper(trim((string) $claimedCode)))
+                ->first();
+
+            if ($candidate && $candidate->validateForUsage(Auth::id(), request()->cookie('record_device_id'))['valid']) {
+                $eligible = $cartItems;
+                if ($candidate->excluded_category_id) {
+                    $eligible = $cartItems->filter(fn ($item) => (int) $item->product?->category_id !== (int) $candidate->excluded_category_id);
+                } elseif ($candidate->category_id) {
+                    $eligible = $cartItems->filter(fn ($item) => (int) $item->product?->category_id === (int) $candidate->category_id);
+                }
+
+                if ($eligible->isNotEmpty()) {
+                    $autoVoucher = $candidate;
+                }
+            }
+        }
+
         CatatAktivitas::tulisCheckout(
             'checkout_view',
             "Membuka halaman checkout ({$cartItems->count()} item, Total Rp " . number_format($cart->total_terpilih ?? 0, 0, ',', '.') . ")",
@@ -129,7 +151,7 @@ class CheckoutController extends Controller
         );
 
         return view('checkout.index', compact(
-            'cart', 'cartItems', 'addresses', 'defaultCouriers', 'kontakLengkap', 'sudahLogin'
+            'cart', 'cartItems', 'addresses', 'defaultCouriers', 'kontakLengkap', 'sudahLogin', 'autoVoucher'
         ));
     }
 
@@ -597,6 +619,11 @@ class CheckoutController extends Controller
 
             DB::commit();
 
+            if ($voucherModel) {
+                session()->forget('claimed_voucher_code');
+                \Illuminate\Support\Facades\Cookie::queue(\Illuminate\Support\Facades\Cookie::forget('record_claimed_voucher'));
+            }
+
             // Redirect ke halaman pembayaran (payment instruction / Midtrans)
             
         // Kirim email invoice lunas hanya jika pesanan langsung lunas (mis. pembayaran R_Pay)
@@ -672,8 +699,8 @@ class CheckoutController extends Controller
         $snapToken        = null;
         $snapError        = null;
 
-        // Jika bukan COD dan bukan MANUAL_BCA dan status masih unpaid, buat/ambil transaksi Duitku
-        if (!in_array($order->payment_method, ['COD', 'MANUAL_BCA']) && $order->payment_status === 'unpaid') {
+        // Jika bukan COD, MANUAL_BCA, atau R_Pay dan status masih unpaid, buat/ambil transaksi Duitku
+        if (!in_array($order->payment_method, ['COD', 'MANUAL_BCA', 'R_Pay']) && $order->payment_status === 'unpaid') {
 
             // Jika sudah punya VA number tersimpan di DB, pakai yang lama
             if (!empty($order->duitku_va_number)) {
@@ -738,6 +765,11 @@ class CheckoutController extends Controller
         $order = Order::where('order_number', $orderNumber)
             ->where('user_id', Auth::id())
             ->firstOrFail();
+
+        if ($order->payment_status === 'paid') {
+            return redirect()->route('orders.show', $order->order_number)
+                ->with('success', 'Pembayaran berhasil dikonfirmasi! Pesanan Anda sedang diproses.');
+        }
 
         // Hanya update jika masih unpaid (hindari double update)
         if ($order->payment_status === 'unpaid') {
@@ -944,6 +976,20 @@ class CheckoutController extends Controller
         // Proteksi: pesanan sudah lunas tidak boleh turun status
         if ($order->payment_status === 'paid') {
             return response()->json(['status' => 'OK', 'message' => 'Already paid']);
+        }
+
+        // Cocokkan nominal callback dengan grand_total pesanan jika berhasil
+        if ($this->duitkuService->isPaymentSuccessful($resultCode) && isset($callbackData['amount'])) {
+            $tagihan = (int) round((float) $order->grand_total);
+            $dibayar = (int) round((float) $callbackData['amount']);
+            if ($tagihan > 0 && abs($tagihan - $dibayar) > 1) {
+                Log::warning('Duitku callback: nominal tidak cocok dengan grand_total', [
+                    'order'   => $order->order_number,
+                    'tagihan' => $tagihan,
+                    'dibayar' => $dibayar,
+                ]);
+                return response()->json(['status' => 'error', 'message' => 'Amount mismatch'], 409);
+            }
         }
 
         if ($this->duitkuService->isPaymentSuccessful($resultCode)) {

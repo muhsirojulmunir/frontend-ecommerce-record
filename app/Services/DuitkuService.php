@@ -134,7 +134,7 @@ class DuitkuService
             'email'             => $params['customer_email'] ?? 'customer@record.test',
             'phoneNumber'       => $params['customer_phone'] ?? '081234567890',
             'callbackUrl'       => $this->callbackBaseUrl . '/duitku/callback',
-            'returnUrl'         => $this->callbackBaseUrl . '/pesanan',
+            'returnUrl'         => $this->callbackBaseUrl . '/checkout/' . urlencode($merchantOrderId) . '/payment',
             'expiryPeriod'      => $expiredMinutes,
             'itemDetails'       => $this->buildItemDetails($params['items'] ?? [], $amount, $productDetails),
             'customerDetail'    => [
@@ -160,12 +160,13 @@ class DuitkuService
 
             if (($data['statusCode'] ?? '') === '00') {
                 return [
-                    'success'    => true,
-                    'paymentUrl' => $data['paymentUrl'] ?? null,
-                    'reference'  => $data['reference'] ?? null,
-                    'vaNumber'   => $data['vaNumber'] ?? null,
-                    'qrCode'     => $data['qrCode'] ?? ($data['qrString'] ?? null),
-                    'message'    => $data['statusMessage'] ?? 'Transaksi Duitku berhasil dibuat.',
+                    'success'         => true,
+                    'merchantOrderId' => $merchantOrderId,
+                    'paymentUrl'      => $data['paymentUrl'] ?? null,
+                    'reference'       => $data['reference'] ?? null,
+                    'vaNumber'        => $data['vaNumber'] ?? null,
+                    'qrCode'          => $data['qrCode'] ?? ($data['qrString'] ?? null),
+                    'message'         => $data['statusMessage'] ?? 'Transaksi Duitku berhasil dibuat.',
                 ];
             }
 
@@ -187,12 +188,13 @@ class DuitkuService
 
                     if (($data['statusCode'] ?? '') === '00') {
                         return [
-                            'success'    => true,
-                            'paymentUrl' => $data['paymentUrl'] ?? null,
-                            'reference'  => $data['reference'] ?? null,
-                            'vaNumber'   => $data['vaNumber'] ?? null,
-                            'qrCode'     => $data['qrCode'] ?? ($data['qrString'] ?? null),
-                            'message'    => $data['statusMessage'] ?? 'Transaksi Duitku berhasil dibuat.',
+                            'success'         => true,
+                            'merchantOrderId' => $retryOrderId,
+                            'paymentUrl'      => $data['paymentUrl'] ?? null,
+                            'reference'       => $data['reference'] ?? null,
+                            'vaNumber'        => $data['vaNumber'] ?? null,
+                            'qrCode'          => $data['qrCode'] ?? ($data['qrString'] ?? null),
+                            'message'         => $data['statusMessage'] ?? 'Transaksi Duitku berhasil dibuat.',
                         ];
                     }
                 } catch (\Throwable $retryErr) {

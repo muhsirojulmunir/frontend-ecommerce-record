@@ -29,7 +29,7 @@ class AppServiceProvider extends ServiceProvider
             URL::forceScheme('https');
         }
 
-        \Illuminate\Support\Facades\View::composer(['layouts.app', 'components.navbar', 'home', 'products.index', 'products.show'], function ($view) {
+        \Illuminate\Support\Facades\View::composer(['layouts.app', 'components.navbar', 'home', 'products.index', 'products.show', 'categories.show', 'cart.index'], function ($view) {
             $view->with('categories', \App\Models\Category::active()
                 ->withCount('activeProducts')
                 ->ordered()
@@ -39,6 +39,15 @@ class AppServiceProvider extends ServiceProvider
             $view->with('cartCount', $cartService->getCartCount());
 
             $view->with('pembelianTerbaru', app(\App\Services\PembelianTerbaruService::class)->ambil());
+
+            $req = request();
+            if (! $req->attributes->has('__campaign_voucher_loaded')) {
+                $req->attributes->set('__campaign_voucher_loaded', true);
+                $req->attributes->set('__campaign_voucher', \App\Models\Voucher::activeCampaign());
+            }
+
+            $view->with('campaignVoucher', $req->attributes->get('__campaign_voucher'));
+            $view->with('claimedVoucherCode', session('claimed_voucher_code') ?: $req->cookie('record_claimed_voucher'));
         });
     }
 }

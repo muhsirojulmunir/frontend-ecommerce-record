@@ -158,6 +158,24 @@
                         </div>
                     </div>
 
+                    @if(isset($campaignVoucher) && $campaignVoucher)
+                        @php
+                            $punyaProdukEligible = $cartItems->contains(fn ($ci) => $ci->product && $campaignVoucher->appliesToProduct($ci->product));
+                            $sudahKlaimKampanye  = ($claimedVoucherCode ?? '') === $campaignVoucher->code;
+                        @endphp
+                        @if(! $punyaProdukEligible && $campaignVoucher->excludedCategory)
+                            <div class="p-3 rounded-sm bg-amber-50 border border-amber-200 text-[11px] text-amber-900 leading-relaxed">
+                                <i class="fa-solid fa-circle-info text-amber-600 mr-1"></i>
+                                Keranjangmu hanya berisi <strong>{{ $campaignVoucher->excludedCategory->name }}</strong>. Tambahkan 1 produk kategori lain untuk mengaktifkan {{ $campaignVoucher->isFreeShipping() ? 'Gratis Ongkir s/d ' . $campaignVoucher->formatted_amount : 'promo ' . $campaignVoucher->formatted_amount }}.
+                            </div>
+                        @elseif($punyaProdukEligible && $sudahKlaimKampanye)
+                            <div class="p-3 rounded-sm bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-800 font-semibold leading-relaxed">
+                                <i class="fa-solid fa-circle-check text-emerald-600 mr-1"></i>
+                                Voucher {{ $campaignVoucher->isFreeShipping() ? 'Gratis Ongkir s/d ' . $campaignVoucher->formatted_amount : $campaignVoucher->formatted_amount }} (<strong>{{ $campaignVoucher->code }}</strong>) sudah diklaim &amp; otomatis terpasang di checkout.
+                            </div>
+                        @endif
+                    @endif
+
                     <div class="pt-2">
                         {{-- Dimatikan kalau belum ada yang dicentang. --}}
                         <a href="{{ route('checkout.index') }}"

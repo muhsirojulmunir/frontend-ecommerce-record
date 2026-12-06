@@ -12,6 +12,7 @@ class Voucher extends Model
         'code',
         'type',
         'discount_type',
+        'is_campaign',
         'amount',
         'total_quota',
         'used_count',
@@ -40,6 +41,7 @@ class Voucher extends Model
             'used_count'           => 'integer',
             'limit_per_user'       => 'integer',
             'limit_per_device'     => 'integer',
+            'is_campaign'          => 'boolean',
             'is_used'              => 'boolean',
             'used_at'              => 'datetime',
             'expires_at'           => 'datetime',
@@ -338,5 +340,44 @@ class Voucher extends Model
             'reserved_for'   => null,
             'reserved_until' => null,
         ]);
+    }
+
+    /**
+     * Ambil 1 voucher kampanye promo aktif untuk ditampilkan di katalog & halaman produk.
+     */
+    public static function activeCampaign(): ?self
+    {
+        $query = static::with(['category', 'excludedCategory'])
+            ->where('type', 'promo')
+            ->where(function ($q) {
+                $q->whereNull('expires_at')->orWhere('expires_at', '>=', now());
+            })
+            ->where(function ($q) {
+                $q->whereNull('total_quota')->orWhereColumn('used_count', '<', 'total_quota');
+            });
+
+        if (\Illuminate\Support\Facades\Schema::hasColumn('vouchers', 'is_campaign')) {
+            $query->where('is_campaign', true);
+        } elseif (\Illuminate\Support\Facades\Schema::hasColumn('vouchers', 'discount_type')) {
+            $query->where('discount_type', 'shipping');
+        }
+
+        return $query->orderByDesc('id')->first();
+    }
+
+    /**
+     * Apakah voucher ini berlaku untuk produk tertentu (berdasarkan aturan kategori).
+     */
+    public function appliesToProduct(Product $product): bool
+    {
+        if ($this->excluded_category_id && (int) $product->category_id === (int) $this->excluded_category_id) {
+            return false;
+        }
+
+        if ($this->category_id && (int) $product->category_id !== (int) $this->category_id) {
+            return false;
+        }
+
+        return true;
     }
 }

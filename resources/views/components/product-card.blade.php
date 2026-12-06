@@ -131,6 +131,20 @@
                 @endif
             </div>
 
+            @if(isset($campaignVoucher) && $campaignVoucher && $campaignVoucher->appliesToProduct($product))
+                @php
+                    $labelKlaim = $campaignVoucher->isFreeShipping()
+                        ? 'Gratis Ongkir s/d Rp ' . ($campaignVoucher->amount >= 1000 ? number_format($campaignVoucher->amount / 1000, 0, ',', '.') . 'rb' : number_format($campaignVoucher->amount, 0, ',', '.'))
+                        : 'Voucher ' . $campaignVoucher->formatted_amount;
+                @endphp
+                <div class="mb-2.5 flex justify-center">
+                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-sm bg-emerald-50 border border-emerald-200 text-emerald-700 text-[9px] sm:text-[10px] font-bold tracking-tight">
+                        <i class="fa-solid fa-truck-fast text-[9px]"></i>
+                        <span>{{ $labelKlaim }}</span>
+                    </span>
+                </div>
+            @endif
+
             <!-- "BELI SEKARANG" Button -->
             @if(!$product->isInStock())
                 <button disabled class="w-full bg-gray-200 text-gray-400 text-xs font-bold py-2 sm:py-2.5 rounded-sm uppercase tracking-wide cursor-not-allowed">

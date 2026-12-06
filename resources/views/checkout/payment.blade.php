@@ -584,7 +584,7 @@
                                     Nomor Virtual Account resmi dari Duitku, aktif khusus untuk transaksi Anda.
                                 </p>
                             </div>
-                        @elseif($order->payment_method === 'QR')
+                        @elseif(in_array($order->payment_method, ['QR', 'QRIS'], true))
                             <div class="bg-slate-50 border border-slate-200 rounded-sm p-5 text-center space-y-3">
                                 <span class="font-semibold uppercase tracking-wider text-xs text-slate-600 block">Metode Pembayaran QRIS</span>
                                 <p class="text-xs text-slate-600">Buka link pembayaran Duitku di bawah ini untuk melihat kode QRIS pembayaran.</p>

@@ -6,12 +6,57 @@ use App\Models\Voucher;
 use App\Services\CartService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cookie;
 
 class VoucherController extends Controller
 {
     public function __construct(
         private CartService $cart,
     ) {
+    }
+
+    /**
+     * Klaim voucher kampanye dari halaman produk (berlaku untuk tamu & user login).
+     * Disimpan di session dan cookie agar terbawa otomatis saat tamu login/daftar di checkout.
+     */
+    public function klaim(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'kode'      => 'required|string|max:50',
+            'device_id' => 'nullable|string|max:64',
+        ]);
+
+        $kode = strtoupper(trim($data['kode']));
+        $voucher = Voucher::with(['category', 'excludedCategory'])->where('code', $kode)->first();
+
+        if (! $voucher || ! $voucher->isPromo()) {
+            return response()->json([
+                'ok'    => false,
+                'pesan' => 'Voucher kampanye tidak ditemukan atau sudah berakhir.',
+            ], 404);
+        }
+
+        $deviceId = $request->input('device_id') ?? $request->header('X-Device-Id');
+        $validation = $voucher->validateForUsage(auth()->id(), $deviceId);
+        if (! $validation['valid']) {
+            return response()->json([
+                'ok'    => false,
+                'pesan' => $validation['message'],
+            ], 422);
+        }
+
+        session(['claimed_voucher_code' => $voucher->code]);
+        Cookie::queue('record_claimed_voucher', $voucher->code, 60 * 24 * 7);
+
+        return response()->json([
+            'ok'            => true,
+            'kode'          => $voucher->code,
+            'discount_type' => $voucher->discount_type ?? 'fixed',
+            'nominal'       => (int) $voucher->amount,
+            'pesan'         => $voucher->isFreeShipping()
+                ? 'Voucher Gratis Ongkir s/d ' . $voucher->formatted_amount . ' berhasil diklaim! Otomatis terpasang saat checkout.'
+                : 'Voucher ' . $voucher->code . ' (' . $voucher->formatted_amount . ') berhasil diklaim!',
+        ]);
     }
 
     public function periksa(Request $request): JsonResponse
