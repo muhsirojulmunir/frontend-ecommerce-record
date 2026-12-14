@@ -18,7 +18,7 @@
 
     $popupCount = $popupProducts->count();
     $modalWidthClass = match ($popupCount) {
-        0, 1    => 'max-w-md',
+        0, 1    => 'max-w-sm',
         2       => 'max-w-2xl',
         3       => 'max-w-4xl',
         default => 'max-w-5xl',
@@ -33,22 +33,25 @@
 
 <div x-data="{
         open: false,
-        skipOnceKey: 'record_trust_popup_skip_once',
+        visitedKey: 'record_trust_popup_visited_v1',
         init() {
-            let skipOnce = false;
+            let navType = 'navigate';
             try {
-                if (sessionStorage.getItem(this.skipOnceKey)) {
-                    skipOnce = true;
-                    sessionStorage.removeItem(this.skipOnceKey);
+                const nav = performance.getEntriesByType && performance.getEntriesByType('navigation');
+                if (nav && nav[0] && nav[0].type) {
+                    navType = nav[0].type;
                 }
             } catch (e) {}
 
-            if (!skipOnce) {
+            let firstOpen = true;
+            try {
+                firstOpen = !sessionStorage.getItem(this.visitedKey);
+                sessionStorage.setItem(this.visitedKey, '1');
+            } catch (e) {}
+
+            if (firstOpen || navType === 'reload') {
                 this.open = true;
             }
-        },
-        skipNextLoad() {
-            try { sessionStorage.setItem(this.skipOnceKey, '1'); } catch (e) {}
         },
         trackClick(action, productName = '') {
             try {
@@ -142,8 +145,8 @@
                 @if($popupProducts->isNotEmpty())
                     <div class="{{ $gridColsClass }}">
                         @foreach($popupProducts as $p)
-                            <div class="{{ $popupCount === 1 ? 'w-full max-w-[270px]' : 'w-[220px] shrink-0 snap-start sm:w-auto sm:shrink' }}"
-                                @click="if ($event.target.closest('a')) { trackClick('product', @js($p->name)); skipNextLoad(); }">
+                            <div class="{{ $popupCount === 1 ? 'w-full' : 'w-[220px] shrink-0 snap-start sm:w-auto sm:shrink' }}"
+                                @click="if ($event.target.closest('a')) { trackClick('product', @js($p->name)); }">
                                 <x-product-card :product="$p" />
                             </div>
                         @endforeach
