@@ -18,11 +18,15 @@ class HomeController extends Controller
         // AppServiceProvider (yang sudah menyertakan withCount('activeProducts')).
         $categories = Category::active()->ordered()->get();
         $featuredProducts = Product::active()->featured()
-            ->with(['category', 'activeDiscount', 'variants'])
+            ->with(['category', 'activeDiscount', 'images', 'variants.activeDiscount'])
+            ->withAvg('reviewsTampil as bintang_rata', 'rating')
+            ->withCount('reviewsTampil as jumlah_ulasan')
             ->take(8)
             ->get();
         $newArrivals = Product::active()
-            ->with(['category', 'activeDiscount', 'variants'])
+            ->with(['category', 'activeDiscount', 'images', 'variants.activeDiscount'])
+            ->withAvg('reviewsTampil as bintang_rata', 'rating')
+            ->withCount('reviewsTampil as jumlah_ulasan')
             ->latest()
             ->take(8)
             ->get();

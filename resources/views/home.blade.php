@@ -633,6 +633,14 @@
                         <x-product-card :product="$product" />
                     @endforeach
                 </div>
+
+                <div class="mt-7 text-center">
+                    <a href="{{ route('products.index') }}"
+                       class="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs sm:text-sm font-bold transition border border-slate-200/80">
+                        <span>Lihat semua produk</span>
+                        <i class="fa-solid fa-arrow-right text-xs"></i>
+                    </a>
+                </div>
             </section>
         @endif
 
@@ -728,6 +736,14 @@
                 @empty
                     <p class="col-span-full text-center text-text-light py-8">Belum ada produk baru.</p>
                 @endforelse
+            </div>
+
+            <div class="mt-7 text-center">
+                <a href="{{ route('products.index') }}"
+                   class="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs sm:text-sm font-bold transition border border-slate-200/80">
+                    <span>Lihat semua produk</span>
+                    <i class="fa-solid fa-arrow-right text-xs"></i>
+                </a>
             </div>
         </section>
     </div>

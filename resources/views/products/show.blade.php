@@ -56,19 +56,33 @@
                 const khusus = this.fotoWarnaTerpilih;
 
                 if (khusus.length > 0) {
-                    this.activeImage = khusus[0];
+                    if (this.activeImage !== khusus[0]) {
+                        this.mainImgLoaded = false;
+                        this.activeImage = khusus[0];
+                    }
                     return;
                 }
 
                 // Warna tanpa foto khusus: pastikan yang tampil masih ada di daftar
                 if (this.galeriUmum.length > 0 && ! this.galeriUmum.includes(this.activeImage)) {
+                    this.mainImgLoaded = false;
                     this.activeImage = this.galeriUmum[0];
                 }
             },
 
+            mainImgLoaded: false,
             activeImage: '{{ $product->image_url }}',
-            selectedSize: '',
-            selectedColor: '',
+            selectedSize: @js((string) request()->query('size', '')),
+            selectedColor: @js((string) request()->query('color', '')),
+
+            init() {
+                if (this.$refs.mainProductImg && this.$refs.mainProductImg.complete) {
+                    this.mainImgLoaded = true;
+                }
+                if (this.selectedColor || this.selectedSize) {
+                    this.updateVariant();
+                }
+            },
             quantity: 1,
             maxStock: {{ $product->stock }},
             variants: {{ json_encode($product->variants) }},
@@ -201,18 +215,22 @@
             class="grid grid-cols-1 lg:grid-cols-12 gap-12 bg-white border border-border p-6 sm:p-8 rounded-sm shadow-sm">
             <!-- Bagian Kiri: Galeri (lg:col-span-7) -->
             <div class="lg:col-span-7 space-y-4" data-track-section="product_gallery" data-track-label="Galeri & Foto Produk">
-                <!-- Tampilkan gambar utama (Full container box) -->
+                <!-- Tampilkan gambar utama (Full container box + loading skeleton) -->
                 <div
-                    class="border border-gray-200 bg-white flex items-center justify-center rounded-lg aspect-square overflow-hidden shadow-sm relative group p-1 sm:p-2">
-                    <img :src="activeImage" alt="{{ $product->name }}" data-product-main-image
+                    class="border border-gray-200 bg-white flex items-center justify-center rounded-xl aspect-square overflow-hidden shadow-sm relative group p-1 sm:p-2">
+                    <div x-show="!mainImgLoaded" class="absolute inset-0 z-10 bg-slate-200/80 animate-pulse rounded-xl" aria-hidden="true"></div>
+                    <img x-ref="mainProductImg"
+                        :src="activeImage" alt="{{ $product->name }}" data-product-main-image
+                        @load="mainImgLoaded = true"
                         class="object-contain w-full h-full rounded-md transition-all duration-300 transform group-hover:scale-105"
+                        :class="mainImgLoaded ? 'opacity-100' : 'opacity-0'"
                         onerror="this.onerror=null; this.src='https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=700&q=80';">
                 </div>
 
                 <!-- Thumbnail: foto warna terpilih di depan, lalu foto katalog -->
                 <div class="grid grid-cols-5 gap-2.5 pt-1">
                     <template x-for="(imgUrl, index) in galeri" :key="imgUrl">
-                        <button type="button" @click="activeImage = imgUrl"
+                        <button type="button" @click="if (activeImage !== imgUrl) { mainImgLoaded = false; activeImage = imgUrl; }"
                             class="thumb-produk"
                             :class="activeImage === imgUrl ? 'thumb-aktif' : ''">
                             <img :src="imgUrl" :alt="'Foto ' + (index + 1)"

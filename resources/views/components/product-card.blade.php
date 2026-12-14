@@ -1,23 +1,180 @@
 @props(['product'])
 
 @php
-    // Ambil ends_at dari activeDiscount (jika ada dan ada tanggal berakhir)
     $discountEndsAt = $product->activeDiscount?->ends_at;
     $discountEndsAtTimestamp = $discountEndsAt ? $discountEndsAt->timestamp : null;
+
+    // Peta fallback warna bila color_hex belum diisi di database
+    $fallbackHex = static function (?string $name): string {
+        $n = strtolower(trim((string) $name));
+        return match (true) {
+            str_contains($n, 'hitam') || str_contains($n, 'black')     => '#1e293b',
+            str_contains($n, 'putih') || str_contains($n, 'white')     => '#f8fafc',
+            str_contains($n, 'maroon') || str_contains($n, 'burgundy') => '#7f1d1d',
+            str_contains($n, 'merah') || str_contains($n, 'red')       => '#dc2626',
+            str_contains($n, 'navy')                                   => '#1e3a8a',
+            str_contains($n, 'biru') || str_contains($n, 'blue')       => '#2563eb',
+            str_contains($n, 'abu') || str_contains($n, 'grey') || str_contains($n, 'gray') => '#64748b',
+            str_contains($n, 'coklat') || str_contains($n, 'brown')    => '#78350f',
+            str_contains($n, 'hijau') || str_contains($n, 'green')     => '#15803d',
+            str_contains($n, 'pink')                                   => '#ec4899',
+            str_contains($n, 'kuning') || str_contains($n, 'yellow')   => '#eab308',
+            str_contains($n, 'cream') || str_contains($n, 'beige') || str_contains($n, 'khaki') || str_contains($n, 'mocca') => '#e7dcc8',
+            str_contains($n, 'ungu') || str_contains($n, 'purple')     => '#7e22ce',
+            str_contains($n, 'orange') || str_contains($n, 'oranye')   => '#ea580c',
+            default                                                    => '#cbd5e1',
+        };
+    };
+
+    $coverUrl = $product->image_url;
+
+    // Peta foto pertama tiap warna (dari relasi images yang sudah eager-loaded)
+    $colorImageMap = [];
+    if ($product->relationLoaded('images')) {
+        foreach ($product->images->whereNotNull('color') as $img) {
+            if (! isset($colorImageMap[$img->color]) && filled($img->image_url)) {
+                $colorImageMap[$img->color] = $img->image_url;
+            }
+        }
+    }
+
+    // Daftar warna unik dan daftar ukuran unik dari variants
+    $variants = $product->relationLoaded('variants') ? $product->variants : collect();
+    $colorList = $variants
+        ->filter(fn ($v) => filled($v->color))
+        ->unique('color')
+        ->map(fn ($v) => [
+            'name' => $v->color,
+            'hex'  => filled($v->color_hex) ? $v->color_hex : $fallbackHex($v->color),
+            'img'  => $colorImageMap[$v->color] ?? $coverUrl,
+        ])
+        ->values()
+        ->all();
+
+    $sizeList = $variants
+        ->filter(fn ($v) => filled($v->size))
+        ->pluck('size')
+        ->unique()
+        ->sort(SORT_NATURAL)
+        ->values()
+        ->all();
+
+    $variantsPayload = $variants->map(fn ($v) => [
+        'id'             => $v->id,
+        'color'          => (string) $v->color,
+        'size'           => (string) $v->size,
+        'stock'          => (int) $v->stock,
+        'basePrice'      => (float) $v->final_price,
+        'effectivePrice' => (float) $v->effective_price,
+        'discountPct'    => (int) round((float) $v->effective_discount_pct),
+    ])->values()->all();
+
+    // Pilihan awal: varian pertama yang masih punya stok
+    $firstAvailable = $variants->first(fn ($v) => (int) $v->stock > 0) ?? $variants->first();
+    $initialColor   = $firstAvailable?->color ?? ($colorList[0]['name'] ?? '');
+    $initialSize    = $firstAvailable?->size ?? ($sizeList[0] ?? '');
+    $initialVariantId = $firstAvailable?->id ?? '';
+    $initialImg     = $colorImageMap[$initialColor] ?? $coverUrl;
 @endphp
 
-<div class="bg-white border border-border rounded-sm hover:shadow-md transition-all duration-300 flex flex-col group relative p-3 sm:p-4">
+<div class="bg-white border border-gray-200/90 rounded-2xl shadow-xs hover:shadow-lg transition-all duration-300 flex flex-col group relative p-3 sm:p-4"
+     x-data="{
+        imgLoaded: false,
+        activeImage: @js($initialImg),
+        coverImage: @js($coverUrl),
+        colors: @js($colorList),
+        sizes: @js($sizeList),
+        variants: @js($variantsPayload),
+        selectedColor: @js($initialColor),
+        selectedSize: @js($initialSize),
+        selectedVariantId: @js($initialVariantId),
+        price: {{ (float) ($firstAvailable?->effective_price ?? $product->effective_price) }},
+        basePrice: {{ (float) ($firstAvailable?->final_price ?? $product->base_price) }},
+        discountPct: {{ (int) round((float) ($firstAvailable?->effective_discount_pct ?? $product->discount_percentage)) }},
+
+        init() {
+            if (this.$refs.cardImg && this.$refs.cardImg.complete) {
+                this.imgLoaded = true;
+            }
+        },
+
+        selectColor(colorObj) {
+            this.selectedColor = colorObj.name;
+            const nextImg = colorObj.img || this.coverImage;
+            if (nextImg && nextImg !== this.activeImage) {
+                this.imgLoaded = false;
+                this.activeImage = nextImg;
+            }
+            const matchSameSize = this.variants.find(v => v.color === colorObj.name && v.size === this.selectedSize && v.stock > 0);
+            const matchAnyStock = this.variants.find(v => v.color === colorObj.name && v.stock > 0);
+            const fallback = this.variants.find(v => v.color === colorObj.name);
+            const chosen = matchSameSize || matchAnyStock || fallback;
+            if (chosen) {
+                this.selectedSize = chosen.size;
+                this.applyVariant(chosen);
+            }
+        },
+
+        selectSize(sz) {
+            const match = this.variants.find(v => (this.selectedColor ? v.color === this.selectedColor : true) && v.size === sz);
+            if (!match || match.stock <= 0) return;
+            this.selectedSize = sz;
+            this.applyVariant(match);
+        },
+
+        sizeStock(sz) {
+            const match = this.variants.find(v => (this.selectedColor ? v.color === this.selectedColor : true) && v.size === sz);
+            return match ? match.stock : 0;
+        },
+
+        applyVariant(v) {
+            this.selectedVariantId = v.id;
+            this.price = v.effectivePrice;
+            this.basePrice = v.basePrice;
+            this.discountPct = v.discountPct;
+        },
+
+        get hematAmount() {
+            return Math.max(0, Math.round(this.basePrice - this.price));
+        },
+
+        formatRp(n) {
+            return 'Rp ' + new Intl.NumberFormat('id-ID').format(Math.max(0, Math.round(n)));
+        },
+
+        formatHemat(n) {
+            if (n >= 1000000) {
+                const jt = (n / 1000000).toFixed(1).replace(/\.0$/, '').replace('.', ',');
+                return 'Hemat Rp ' + jt + ' jt';
+            }
+            if (n >= 10000) {
+                return 'Hemat Rp ' + Math.round(n / 1000) + 'rb';
+            }
+            return 'Hemat ' + this.formatRp(n);
+        },
+
+        get detailUrl() {
+            const base = @js(route('products.show', $product->slug));
+            const params = new URLSearchParams();
+            if (this.selectedColor) params.set('color', this.selectedColor);
+            if (this.selectedSize) params.set('size', this.selectedSize);
+            const qs = params.toString();
+            return qs ? (base + '?' + qs) : base;
+        }
+     }">
+
     <!-- Badge Status (SOLD / DISKON) & Countdown di Pojok Kiri Atas -->
     <div class="kartu-badge-wrap">
         @if(!$product->isInStock())
-            <span class="bg-warning text-white text-[9px] sm:text-[10px] font-bold px-2 py-0.5 uppercase tracking-wider rounded-sm shadow-sm">
+            <span class="bg-warning text-white text-[9px] sm:text-[10px] font-bold px-2 py-0.5 uppercase tracking-wider rounded-md shadow-xs">
                 SOLD
             </span>
         @elseif($product->hasDiscount())
-            <span class="bg-accent text-white text-[9px] sm:text-[10px] font-bold px-2 py-0.5 uppercase tracking-wider rounded-sm shadow-sm">
+            <span class="bg-accent text-white text-[9px] sm:text-[10px] font-bold px-2 py-0.5 uppercase tracking-wider rounded-md shadow-xs"
+                  x-show="discountPct > 0"
+                  x-text="'DISKON ' + discountPct + '%'">
                 DISKON {{ $product->discount_percentage }}%
             </span>
-            {{-- Countdown diskon warna merah & berlabel jelas --}}
             @if($discountEndsAtTimestamp)
                 <span
                     x-data="discountCountdown({{ $discountEndsAtTimestamp }})"
@@ -37,7 +194,7 @@
         @endif
     </div>
 
-    <!-- Quick Add to Cart icon di Pojok Kanan Atas (Ukuran responsif mobile lebih kecil) -->
+    <!-- Quick Add to Cart icon di Pojok Kanan Atas -->
     <div class="kartu-cart-wrap" x-data="{ adding: false, added: false }">
         <form
             @submit.prevent="
@@ -64,95 +221,146 @@
             @csrf
             <input type="hidden" name="product_id" value="{{ $product->id }}">
             <input type="hidden" name="quantity" value="1">
-
             @if($product->variants->isNotEmpty())
-                <input type="hidden" name="product_variant_id" value="{{ $product->variants->first()->id }}">
+                <input type="hidden" name="product_variant_id" :value="selectedVariantId">
             @endif
 
-            <button type="submit" :disabled="adding"
+            <button type="submit" :disabled="adding || {{ $product->isInStock() ? 'false' : 'true' }}"
                 class="kartu-cart-btn"
-                :class="added ? 'bg-emerald-500 border-emerald-500 text-white scale-110' : 'bg-white text-gray-600 hover:text-primary hover:scale-110 border-border'"
+                :class="added ? 'bg-emerald-500 border-emerald-500 text-white scale-110' : 'bg-white/95 text-gray-600 hover:text-primary hover:scale-110 border-gray-200'"
                 title="Masukkan Keranjang">
                 <svg x-show="!added" :class="adding ? 'animate-pulse' : ''" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z"/>
                 </svg>
-                <svg x-show="added" x-transition.scale.duration.300ms fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <svg x-show="added" x-cloak x-transition.scale.duration.300ms fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7" />
                 </svg>
             </button>
         </form>
     </div>
 
-    <!-- Product Image -->
-    <a href="{{ route('products.show', $product->slug) }}" class="block overflow-hidden mb-3 aspect-square bg-gray-50 rounded-sm">
-        <img src="{{ $product->image_url }}"
+    <!-- Product Image with Loading Skeleton -->
+    <a :href="detailUrl" class="block overflow-hidden mb-3 aspect-square bg-[#f7f6f3] rounded-xl relative">
+        <div x-show="!imgLoaded" class="kartu-skeleton absolute inset-0 z-10 rounded-xl" aria-hidden="true"></div>
+        <img x-ref="cardImg"
+            :src="activeImage"
+            @load="imgLoaded = true"
+            @error="imgLoaded = true; activeImage = 'https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=400&q=80'"
             alt="{{ $product->name }}"
-            class="object-cover w-full h-full group-hover:scale-105 transition-transform duration-300"
-            loading="lazy"
-            onerror="this.onerror=null; this.src='https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=400&q=80';">
+            class="object-cover w-full h-full group-hover:scale-105 transition-all duration-300"
+            :class="imgLoaded ? 'opacity-100' : 'opacity-0'"
+            loading="lazy">
     </a>
 
-    <!-- Product Info -->
-    <div class="flex-grow flex flex-col justify-between text-center">
-        <div>
-            <!-- Category name -->
-            <p class="text-[9px] sm:text-[10px] uppercase font-bold tracking-wider text-text-light mb-1">
+    <!-- Product Info (Left-aligned clean hierarchy) -->
+    <div class="flex-grow flex flex-col justify-between text-left space-y-2.5">
+        <div class="space-y-1.5">
+            <p class="text-[9px] sm:text-[10px] uppercase font-bold tracking-wider text-slate-400">
                 {{ $product->category->name }}
             </p>
 
-            <!-- Product Title -->
-            <a href="{{ route('products.show', $product->slug) }}" class="block">
-                <h4 class="text-xs font-bold text-text hover:text-primary line-clamp-2 min-h-[32px] leading-tight mb-2">
+            <a :href="detailUrl" class="block">
+                <h4 class="text-xs sm:text-[13px] font-bold text-slate-900 hover:text-primary line-clamp-2 min-h-[34px] leading-snug">
                     {{ $product->name }}
                 </h4>
             </a>
 
-            {{-- Bintang rata-rata --}}
-            @isset($product->jumlah_ulasan)
-                @if($product->jumlah_ulasan > 0)
-                    <a href="{{ route('products.show', $product->slug) }}#ulasan" class="kartu-bintang">
+            @if(($product->jumlah_ulasan ?? 0) > 0)
+                <a :href="detailUrl + '#ulasan'" class="inline-flex items-center gap-1 text-[10px] sm:text-[11px] text-slate-600 hover:text-primary">
+                    <span class="inline-flex items-center gap-0.5 text-amber-400">
                         @for($b = 1; $b <= 5; $b++)
-                            <i class="fa-solid fa-star {{ $b <= round($product->bintang_rata) ? 'kb-isi' : 'kb-kosong' }}"></i>
+                            <i class="fa-solid fa-star {{ $b <= round($product->bintang_rata) ? 'text-amber-400' : 'text-gray-200' }} text-[9px] sm:text-[10px]"></i>
                         @endfor
-                        <span class="kartu-bintang-jml">({{ $product->jumlah_ulasan }})</span>
-                    </a>
-                @endif
-            @endisset
+                    </span>
+                    <span class="font-bold text-slate-800">{{ number_format((float) $product->bintang_rata, 1, ',', '.') }}</span>
+                    <span class="text-slate-400">({{ $product->jumlah_ulasan }} ulasan)</span>
+                </a>
+            @endif
+
+            <!-- Price + Hemat Pill -->
+            <div class="flex flex-wrap items-baseline gap-1.5 pt-0.5">
+                <span class="text-sm sm:text-base font-black text-slate-900"
+                      :class="discountPct > 0 ? 'text-rose-800' : 'text-slate-900'"
+                      x-text="formatRp(price)">
+                    {{ $product->formatted_price }}
+                </span>
+
+                <template x-if="hematAmount > 0">
+                    <span class="text-[10px] sm:text-[11px] text-slate-400 line-through" x-text="formatRp(basePrice)"></span>
+                </template>
+
+                <template x-if="hematAmount > 0">
+                    <span class="inline-block bg-rose-50 text-rose-700 border border-rose-200/70 text-[9px] sm:text-[10px] font-bold px-2 py-0.5 rounded-full whitespace-nowrap"
+                          x-text="formatHemat(hematAmount)"></span>
+                </template>
+            </div>
         </div>
 
-        <div>
-            <!-- Price Section — nowrap agar tidak stack ke bawah di mobile -->
-            <div class="kartu-harga">
-                @if($product->hasDiscount())
-                    <span class="kartu-harga-coret">{{ $product->formatted_original_price }}</span>
-                    <span class="kartu-harga-diskon">{{ $product->formatted_price }}</span>
-                @else
-                    <span class="kartu-harga-normal">{{ $product->formatted_price }}</span>
-                @endif
-            </div>
+        <div class="space-y-2.5 pt-1">
+            <!-- Color Swatches -->
+            @if(! empty($colorList))
+                <div class="flex items-center gap-2 flex-wrap">
+                    <div class="flex items-center gap-1.5">
+                        <template x-for="c in colors" :key="c.name">
+                            <button type="button"
+                                @click="selectColor(c)"
+                                :title="c.name"
+                                :aria-label="'Pilih warna ' + c.name"
+                                class="w-5 h-5 rounded-full border border-black/15 transition-all cursor-pointer shrink-0"
+                                :class="selectedColor === c.name ? 'ring-2 ring-offset-2 ring-slate-900 scale-105' : 'hover:scale-105 opacity-85 hover:opacity-100'"
+                                :style="'background-color:' + c.hex">
+                            </button>
+                        </template>
+                    </div>
+                    <span class="text-[10px] sm:text-[11px] font-medium text-slate-500 truncate" x-text="selectedColor"></span>
+                </div>
+            @endif
 
+            <!-- Size Pills -->
+            @if(! empty($sizeList))
+                <div class="flex flex-wrap gap-1.5">
+                    @foreach(array_slice($sizeList, 0, 5) as $sz)
+                        <button type="button"
+                            @click="selectSize(@js((string) $sz))"
+                            :disabled="sizeStock(@js((string) $sz)) <= 0"
+                            class="px-2 py-0.5 sm:py-1 rounded-lg border text-[10px] font-bold transition cursor-pointer disabled:opacity-40 disabled:line-through disabled:cursor-not-allowed"
+                            :class="selectedSize === @js((string) $sz)
+                                ? 'border-slate-900 bg-slate-900/5 text-slate-900 ring-1 ring-slate-900/20'
+                                : 'border-gray-200 bg-white text-slate-600 hover:border-gray-400'">
+                            {{ $sz }}
+                        </button>
+                    @endforeach
+                    @if(count($sizeList) > 5)
+                        <a :href="detailUrl" class="px-2 py-0.5 sm:py-1 rounded-lg border border-dashed border-gray-300 text-[10px] font-semibold text-slate-500 hover:text-primary">
+                            +{{ count($sizeList) - 5 }}
+                        </a>
+                    @endif
+                </div>
+            @endif
+
+            <!-- Free Ongkir Badge -->
             @if(isset($campaignVoucher) && $campaignVoucher && $campaignVoucher->appliesToProduct($product))
                 @php
                     $labelKlaim = $campaignVoucher->isFreeShipping()
                         ? 'Gratis Ongkir s/d Rp ' . ($campaignVoucher->amount >= 1000 ? number_format($campaignVoucher->amount / 1000, 0, ',', '.') . 'rb' : number_format($campaignVoucher->amount, 0, ',', '.'))
                         : 'Voucher ' . $campaignVoucher->formatted_amount;
                 @endphp
-                <div class="mb-2.5 flex justify-center">
-                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-sm bg-emerald-50 border border-emerald-200 text-emerald-700 text-[9px] sm:text-[10px] font-bold tracking-tight">
+                <div>
+                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 text-[9px] sm:text-[10px] font-bold tracking-tight">
                         <i class="fa-solid fa-truck-fast text-[9px]"></i>
                         <span>{{ $labelKlaim }}</span>
                     </span>
                 </div>
             @endif
 
-            <!-- "BELI SEKARANG" Button -->
+            <!-- Action Button -->
             @if(!$product->isInStock())
-                <button disabled class="w-full bg-gray-200 text-gray-400 text-xs font-bold py-2 sm:py-2.5 rounded-sm uppercase tracking-wide cursor-not-allowed">
+                <button disabled class="w-full bg-gray-200 text-gray-400 text-[11px] sm:text-xs font-bold py-2 sm:py-2.5 rounded-xl uppercase tracking-wide cursor-not-allowed">
                     STOK HABIS
                 </button>
             @else
-                <a href="{{ route('products.show', $product->slug) }}"
-                    class="block w-full bg-accent hover:bg-accent-light text-white text-xs font-bold py-2 sm:py-2.5 rounded-sm transition uppercase tracking-wide text-center">
+                <a :href="detailUrl"
+                    class="block w-full bg-accent hover:bg-accent-light text-white text-[11px] sm:text-xs font-bold py-2 sm:py-2.5 rounded-xl transition uppercase tracking-wide text-center shadow-2xs">
                     BELI SEKARANG
                 </a>
             @endif
@@ -162,38 +370,46 @@
 
 @once
 <style>
-    /* Posisi badge kiri atas */
+    /* Loading Skeleton Shimmer */
+    @keyframes kartu-skeleton-wave {
+        0%   { background-position: 200% 0; }
+        100% { background-position: -200% 0; }
+    }
+    .kartu-skeleton {
+        background: linear-gradient(90deg, #f1f5f9 25%, #e2e8f0 50%, #f1f5f9 75%);
+        background-size: 200% 100%;
+        animation: kartu-skeleton-wave 1.4s ease-in-out infinite;
+    }
+
     .kartu-badge-wrap {
         position: absolute;
-        top: 8px;
-        left: 8px;
-        z-index: 10;
+        top: 10px;
+        left: 10px;
+        z-index: 20;
         display: flex;
         flex-direction: column;
         gap: 3px;
         align-items: flex-start;
     }
 
-    /* Countdown diskon warna merah & berlabel jelas */
     .kartu-countdown-badge {
         display: inline-flex;
         align-items: center;
         gap: 3px;
-        background: #dc2626; /* Merah solid khas promo / diskon */
+        background: #dc2626;
         color: #ffffff;
         font-size: 8px;
         font-weight: 800;
         padding: 2px 5.5px;
-        border-radius: 2px;
+        border-radius: 4px;
         box-shadow: 0 1px 3px rgba(220, 38, 38, 0.35);
         line-height: 1.1;
-        letter-spacing: -0.1px;
     }
     .kartu-countdown-icon {
         width: 10px;
         height: 10px;
         flex-shrink: 0;
-        color: #fef08a; /* Kuning cerah agar kontras & eye-catching */
+        color: #fef08a;
         animation: kartu-detak 1.5s ease-in-out infinite;
     }
     .kartu-countdown-label {
@@ -203,33 +419,28 @@
         letter-spacing: 0.2px;
         white-space: nowrap;
     }
-    .kartu-countdown-label-desktop {
-        display: none;
-    }
+    .kartu-countdown-label-desktop { display: none; }
     .kartu-countdown-time {
         font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
         font-weight: 900;
         white-space: nowrap;
     }
 
-    /* Posisi keranjang kanan atas — pasti di sudut kanan */
     .kartu-cart-wrap {
         position: absolute;
-        top: 8px;
-        right: 8px;
-        z-index: 10;
+        top: 10px;
+        right: 10px;
+        z-index: 20;
     }
-
-    /* Tombol keranjang: lebih kecil di mobile agar proporsional */
     .kartu-cart-btn {
-        width: 28px;
-        height: 28px;
+        width: 30px;
+        height: 30px;
         border-radius: 9999px;
         display: flex;
         align-items: center;
         justify-content: center;
-        border: 1px solid var(--color-border, #e2e8f0);
-        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+        border: 1px solid #e2e8f0;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
         transition: all 0.2s ease;
     }
     .kartu-cart-btn svg {
@@ -238,115 +449,19 @@
     }
 
     @media (min-width: 640px) {
-        .kartu-badge-wrap {
-            top: 12px;
-            left: 12px;
-        }
-        .kartu-countdown-badge {
-            font-size: 9px;
-            padding: 2.5px 7px;
-            gap: 4px;
-        }
-        .kartu-countdown-icon {
-            width: 11px;
-            height: 11px;
-        }
-        .kartu-countdown-label {
-            font-size: 8.5px;
-        }
-        .kartu-countdown-label-desktop {
-            display: inline;
-        }
-        .kartu-cart-wrap {
-            top: 12px;
-            right: 12px;
-        }
-        .kartu-cart-btn {
-            width: 36px;
-            height: 36px;
-        }
-        .kartu-cart-btn svg {
-            width: 17px;
-            height: 17px;
-        }
+        .kartu-badge-wrap { top: 16px; left: 16px; }
+        .kartu-countdown-badge { font-size: 9px; padding: 2.5px 7px; gap: 4px; }
+        .kartu-countdown-icon { width: 11px; height: 11px; }
+        .kartu-countdown-label { font-size: 8.5px; }
+        .kartu-countdown-label-desktop { display: inline; }
+        .kartu-cart-wrap { top: 16px; right: 16px; }
+        .kartu-cart-btn { width: 34px; height: 34px; }
+        .kartu-cart-btn svg { width: 16px; height: 16px; }
     }
 
     @keyframes kartu-detak {
-        0%, 100% { opacity: 1; transform: scale(1); }
-        50% { opacity: 0.65; transform: scale(0.9); }
-    }
-
-    .kartu-bintang {
-        display: inline-flex; align-items: center; gap: 2px;
-        margin-bottom: 8px;
-        font-size: 10px; letter-spacing: .5px;
-        text-decoration: none;
-    }
-    .kb-isi    { color: #F59E0B; }
-    .kb-kosong { color: #dfe3ea; }
-
-    .kartu-bintang-jml {
-        margin-left: 3px;
-        font-size: 10px; color: #9ca3af; letter-spacing: 0;
-    }
-    .kartu-bintang:hover .kartu-bintang-jml { color: #4b5563; }
-
-    /* ── Harga kartu produk ──────────────────────────────────────── */
-    /* Selalu dalam satu baris; nowrap mencegah wrap ke bawah di mobile. */
-    /* Jarak bawah (margin-bottom) diperlebar agar tidak terlalu dekat dengan BELI SEKARANG */
-    .kartu-harga {
-        display: flex;
-        align-items: baseline;
-        justify-content: center;
-        flex-wrap: nowrap;
-        gap: 3px;
-        line-height: 1.2;
-        max-width: 100%;
-        overflow: hidden;
-        margin-bottom: 14px;
-    }
-    .kartu-harga-coret {
-        font-size: 9px;
-        color: #9ca3af;
-        text-decoration: line-through;
-        white-space: nowrap;
-        flex-shrink: 1;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        min-width: 0;
-    }
-    .kartu-harga-diskon {
-        font-size: 12px;
-        font-weight: 700;
-        color: var(--color-accent, #e53e3e);
-        white-space: nowrap;
-        flex-shrink: 0;
-    }
-    .kartu-harga-normal {
-        font-size: 12px;
-        font-weight: 700;
-        color: #1a202c;
-        white-space: nowrap;
-    }
-    @media (min-width: 380px) {
-        .kartu-harga-coret  { font-size: 10px; }
-        .kartu-harga-diskon { font-size: 13px; }
-        .kartu-harga-normal { font-size: 13px; }
-    }
-    @media (min-width: 640px) {
-        .kartu-harga {
-            gap: 6px;
-            margin-bottom: 16px;
-        }
-        .kartu-harga-coret {
-            font-size: 11px;
-        }
-        .kartu-harga-diskon {
-            font-size: 14px;
-        }
-        .kartu-harga-normal {
-            font-size: 14px;
-        }
+        0%, 100% { transform: scale(1); }
+        50%      { transform: scale(1.18); }
     }
 </style>
 
@@ -357,34 +472,24 @@
                 display: '',
                 expired: false,
                 _timer: null,
-
                 init() {
                     this._update();
                     this._timer = setInterval(() => this._update(), 1000);
                 },
-
                 _update() {
                     const now = Math.floor(Date.now() / 1000);
                     const diff = endsAtTimestamp - now;
-
                     if (diff <= 0) {
                         this.expired = true;
                         clearInterval(this._timer);
                         return;
                     }
-
                     const d = Math.floor(diff / 86400);
                     const h = Math.floor((diff % 86400) / 3600);
                     const m = Math.floor((diff % 3600) / 60);
                     const s = diff % 60;
-
                     const pad = (n) => String(n).padStart(2, '0');
-
-                    if (d > 0) {
-                        this.display = d + 'hr ' + pad(h) + ':' + pad(m);
-                    } else {
-                        this.display = pad(h) + ':' + pad(m) + ':' + pad(s);
-                    }
+                    this.display = d > 0 ? (d + 'hr ' + pad(h) + ':' + pad(m)) : (pad(h) + ':' + pad(m) + ':' + pad(s));
                 },
             };
         };

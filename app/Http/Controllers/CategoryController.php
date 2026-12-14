@@ -13,7 +13,10 @@ class CategoryController extends Controller
      */
     public function show(Category $category, Request $request)
     {
-        $query = $category->activeProducts()->with(['category', 'activeDiscount', 'variants']);
+        $query = $category->activeProducts()
+            ->with(['category', 'activeDiscount', 'images', 'variants.activeDiscount'])
+            ->withAvg('reviewsTampil as bintang_rata', 'rating')
+            ->withCount('reviewsTampil as jumlah_ulasan');
 
         // Urutan tampil produk
         $sort = $request->get('sort', 'terbaru');
