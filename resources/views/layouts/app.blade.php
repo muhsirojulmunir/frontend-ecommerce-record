@@ -175,6 +175,9 @@
     {{-- Mini-Game Stopwatch 10 Detik Berhadiah Voucher --}}
     <x-game-stopwatch />
 
+    {{-- Pop-up Trust Official Brand (Ramayana, Harga Termurah Web, Shopee & TikTok Shop) --}}
+    <x-trust-popup />
+
 
 
 
