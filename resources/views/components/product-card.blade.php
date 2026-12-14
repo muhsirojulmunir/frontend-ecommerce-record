@@ -244,8 +244,8 @@
         <div x-show="!imgLoaded" class="kartu-skeleton absolute inset-0 z-10 rounded-xl" aria-hidden="true"></div>
         <img x-ref="cardImg"
             :src="activeImage"
-            @load="imgLoaded = true"
-            @error="imgLoaded = true; activeImage = 'https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=400&q=80'"
+            x-on:load="imgLoaded = true"
+            x-on:error="imgLoaded = true; activeImage = 'https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=400&q=80'"
             alt="{{ $product->name }}"
             class="object-cover w-full h-full group-hover:scale-105 transition-all duration-300"
             :class="imgLoaded ? 'opacity-100' : 'opacity-0'"
