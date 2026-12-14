@@ -112,6 +112,8 @@
         selectedColor: @js($initialColor),
         selectedSize: @js($initialSize),
         selectedVariantId: @js($initialVariantId),
+        addingToCart: false,
+        addedToCart: false,
         price: {{ (float) ($firstAvailable?->effective_price ?? $product->effective_price) }},
         basePrice: {{ (float) ($firstAvailable?->final_price ?? $product->base_price) }},
         discountPct: {{ (int) round((float) ($firstAvailable?->effective_discount_pct ?? $product->discount_percentage)) }},
@@ -156,6 +158,36 @@
             this.price = v.effectivePrice;
             this.basePrice = v.basePrice;
             this.discountPct = v.discountPct;
+            this.addedToCart = false;
+        },
+
+        async quickAddToCart() {
+            if (this.addingToCart || ! {{ $product->isInStock() ? 'true' : 'false' }}) return;
+            this.addingToCart = true;
+            try {
+                const fd = new FormData();
+                fd.append('_token', document.querySelector('meta[name=csrf-token]')?.content || @js(csrf_token()));
+                fd.append('product_id', '{{ $product->id }}');
+                fd.append('quantity', '1');
+                if (this.selectedVariantId) {
+                    fd.append('product_variant_id', this.selectedVariantId);
+                }
+                const res = await fetch(@js(route('cart.store')), {
+                    method: 'POST',
+                    headers: { 'Accept': 'application/json' },
+                    body: fd,
+                });
+                const data = await res.json();
+                this.addedToCart = true;
+                if (this.$refs.cardImg && window.flyToCart) {
+                    window.flyToCart(this.$refs.cardImg);
+                }
+                window.dispatchEvent(new CustomEvent('cart-count-updated', { detail: { count: data.cart_count } }));
+            } catch (e) {
+                console.error('Quick add failed:', e);
+            } finally {
+                this.addingToCart = false;
+            }
         },
 
         get hematAmount() {
@@ -219,62 +251,50 @@
     </div>
 
     <!-- Quick Add to Cart icon di Pojok Kanan Atas -->
-    <div class="kartu-cart-wrap" x-data="{ adding: false, added: false }">
-        <form
-            @submit.prevent="
-                if (adding) return;
-                adding = true;
-                const form = $event.target;
-                const imgEl = form.closest('.group')?.querySelector('img');
-                fetch(form.action, {
-                    method: 'POST',
-                    headers: { 'Accept': 'application/json' },
-                    body: new FormData(form),
-                })
-                    .then((r) => r.json())
-                    .then((data) => {
-                        adding = false;
-                        added = true;
-                        if (imgEl) window.flyToCart(imgEl);
-                        window.dispatchEvent(new CustomEvent('cart-count-updated', { detail: { count: data.cart_count } }));
-                        setTimeout(() => (added = false), 1500);
-                    })
-                    .catch(() => { adding = false; });
-            "
-            action="{{ route('cart.store') }}" method="POST">
-            @csrf
-            <input type="hidden" name="product_id" value="{{ $product->id }}">
-            <input type="hidden" name="quantity" value="1">
-            @if($product->variants->isNotEmpty())
-                <input type="hidden" name="product_variant_id" :value="selectedVariantId">
-            @endif
-
-            <button type="submit" :disabled="adding || {{ $product->isInStock() ? 'false' : 'true' }}"
-                class="kartu-cart-btn"
-                :class="added ? 'bg-emerald-500 border-emerald-500 text-white scale-110' : 'bg-white/95 text-gray-600 hover:text-primary hover:scale-110 border-gray-200'"
-                title="Masukkan Keranjang">
-                <svg x-show="!added" :class="adding ? 'animate-pulse' : ''" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z"/>
-                </svg>
-                <svg x-show="added" x-cloak x-transition.scale.duration.300ms fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7" />
-                </svg>
-            </button>
-        </form>
+    <div class="kartu-cart-wrap">
+        <button type="button"
+            @click.prevent="quickAddToCart()"
+            :disabled="addingToCart || {{ $product->isInStock() ? 'false' : 'true' }}"
+            class="kartu-cart-btn cursor-pointer"
+            :class="addedToCart ? 'bg-slate-500 border-slate-500 text-white' : 'bg-white/95 text-gray-600 hover:text-primary hover:scale-110 border-gray-200'"
+            title="Masukkan Keranjang">
+            <svg x-show="!addedToCart" :class="addingToCart ? 'animate-pulse' : ''" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z"/>
+            </svg>
+            <svg x-show="addedToCart" x-cloak x-transition.scale.duration.300ms fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7" />
+            </svg>
+        </button>
     </div>
 
-    <!-- Product Image with Loading Skeleton -->
-    <a :href="detailUrl" class="block overflow-hidden mb-3 aspect-square bg-[#f7f6f3] rounded-xl relative">
+    <!-- Product Image with Loading Skeleton & Hover Add-to-Cart Button -->
+    <div class="overflow-hidden mb-3 aspect-square bg-[#f7f6f3] rounded-xl relative group/img">
         <div x-show="!imgLoaded" class="kartu-skeleton absolute inset-0 z-10 rounded-xl" aria-hidden="true"></div>
-        <img x-ref="cardImg"
-            :src="activeImage"
-            x-on:load="imgLoaded = true"
-            x-on:error="imgLoaded = true; activeImage = 'https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=400&q=80'"
-            alt="{{ $product->name }}"
-            class="object-cover w-full h-full group-hover:scale-105 transition-all duration-300"
-            :class="imgLoaded ? 'opacity-100' : 'opacity-0'"
-            loading="lazy">
-    </a>
+        <a :href="detailUrl" class="block w-full h-full">
+            <img x-ref="cardImg"
+                :src="activeImage"
+                x-on:load="imgLoaded = true"
+                x-on:error="imgLoaded = true; activeImage = 'https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=400&q=80'"
+                alt="{{ $product->name }}"
+                class="object-cover w-full h-full group-hover:scale-105 transition-all duration-300"
+                :class="imgLoaded ? 'opacity-100' : 'opacity-0'"
+                loading="lazy">
+        </a>
+        @if($product->isInStock())
+            <div class="absolute inset-x-2.5 bottom-2.5 z-20 opacity-0 translate-y-1 group-hover/img:opacity-100 group-hover/img:translate-y-0 transition-all duration-200 pointer-events-none group-hover/img:pointer-events-auto">
+                <button type="button"
+                    @click.prevent.stop="quickAddToCart()"
+                    :disabled="addingToCart"
+                    class="w-full py-2 px-3 rounded-lg text-[10px] sm:text-[11px] font-bold shadow-md transition flex items-center justify-center gap-1.5 cursor-pointer"
+                    :class="addedToCart
+                        ? 'bg-slate-500 hover:bg-slate-600 text-white'
+                        : 'bg-emerald-600 hover:bg-emerald-700 text-white'">
+                    <i class="fa-solid" :class="addedToCart ? 'fa-check' : (addingToCart ? 'fa-spinner fa-spin' : 'fa-cart-plus')"></i>
+                    <span x-text="addedToCart ? 'Sudah di Keranjang' : (addingToCart ? 'Menambahkan...' : 'Tambahkan ke Keranjang')"></span>
+                </button>
+            </div>
+        @endif
+    </div>
 
     <!-- Product Info (rapat & rapi tanpa celah kosong di tengah) -->
     <div class="flex-grow flex flex-col text-left">
