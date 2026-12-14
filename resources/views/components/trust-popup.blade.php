@@ -11,10 +11,24 @@
         ? \App\Models\Product::query()
             ->whereIn('id', $popupIds)
             ->where('status', 'active')
-            ->with(['activeDiscount', 'variants.activeDiscount'])
+            ->with(['category', 'activeDiscount', 'images', 'variants.activeDiscount'])
             ->take(4)
             ->get()
         : collect();
+
+    $popupCount = $popupProducts->count();
+    $modalWidthClass = match ($popupCount) {
+        0, 1    => 'max-w-md',
+        2       => 'max-w-2xl',
+        3       => 'max-w-4xl',
+        default => 'max-w-5xl',
+    };
+    $gridColsClass = match ($popupCount) {
+        1       => 'flex justify-center',
+        2       => 'flex gap-3 overflow-x-auto snap-x pb-1 sm:grid sm:grid-cols-2 sm:overflow-visible',
+        3       => 'flex gap-3 overflow-x-auto snap-x pb-1 sm:grid sm:grid-cols-3 sm:overflow-visible',
+        default => 'flex gap-3 overflow-x-auto snap-x pb-1 sm:grid sm:grid-cols-2 lg:grid-cols-4 sm:overflow-visible',
+    };
 @endphp
 
 <div x-data="{
@@ -87,7 +101,7 @@
             x-transition:leave="transition ease-in duration-150"
             x-transition:leave-start="opacity-100 scale-100 translate-y-0"
             x-transition:leave-end="opacity-0 scale-95 translate-y-2"
-            class="relative w-full max-w-2xl max-h-[94vh] overflow-y-auto rounded-2xl bg-white shadow-2xl border border-slate-100">
+            class="relative w-full {{ $modalWidthClass }} max-h-[95vh] overflow-y-auto rounded-2xl bg-white shadow-2xl border border-slate-100">
 
             {{-- Header super ringkas --}}
             <div class="bg-gradient-to-r from-[#1B3A6B] to-[#264d8c] px-4 py-2.5 text-white">
@@ -124,53 +138,14 @@
                     </span>
                 </div>
 
-                {{-- Produk Pilihan (gaya kartu beranda yang ringkas) --}}
+                {{-- Produk Pilihan: memakai komponen kartu beranda (<x-product-card />) agar sama persis --}}
                 @if($popupProducts->isNotEmpty())
-                    <div class="grid {{ $popupProducts->count() >= 3 ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-2' }} gap-2">
+                    <div class="{{ $gridColsClass }}">
                         @foreach($popupProducts as $p)
-                            @php
-                                $vFirst = $p->variants->firstWhere('stock', '>', 0) ?? $p->variants->first();
-                                $oriPrice = (float) ($vFirst?->final_price ?? $p->base_price ?? 0);
-                                $finalPrice = (float) ($vFirst?->effective_price ?? $p->effective_price ?? $oriPrice);
-                                $hemat = max(0, $oriPrice - $finalPrice);
-                                $discPct = (int) round((float) ($vFirst?->effective_discount_pct ?? $p->discount_percentage ?? 0));
-                                $hasDisc = $hemat > 0 && $finalPrice < $oriPrice;
-                            @endphp
-                            <a href="{{ route('products.show', $p->slug) }}"
-                                @click="trackClick('product', @js($p->name)); skipNextLoad()"
-                                class="flex flex-col rounded-xl border border-gray-100 hover:border-[#1B3A6B] bg-white overflow-hidden shadow-xs hover:shadow-md transition group">
-                                <div class="relative h-24 sm:h-28 w-full bg-slate-100 overflow-hidden">
-                                    <img src="{{ $p->image_url }}" alt="{{ $p->name }}"
-                                        class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300">
-                                    @if($discPct > 0)
-                                        <span class="absolute top-1.5 left-1.5 rounded bg-rose-600 text-white px-1.5 py-0.5 text-[9px] font-extrabold">
-                                            -{{ $discPct }}%
-                                        </span>
-                                    @endif
-                                </div>
-                                <div class="p-2 flex-1 flex flex-col justify-between gap-1">
-                                    <p class="text-[11px] font-bold text-slate-800 group-hover:text-[#1B3A6B] line-clamp-1">
-                                        {{ $p->name }}
-                                    </p>
-                                    <div>
-                                        <div class="flex items-baseline gap-1 flex-wrap">
-                                            <span class="text-xs font-black text-rose-600">
-                                                Rp {{ number_format($finalPrice, 0, ',', '.') }}
-                                            </span>
-                                            @if($hasDisc)
-                                                <span class="text-[10px] text-slate-400 line-through">
-                                                    Rp {{ number_format($oriPrice, 0, ',', '.') }}
-                                                </span>
-                                            @endif
-                                        </div>
-                                        @if($hasDisc)
-                                            <span class="mt-0.5 inline-block rounded-full bg-rose-50 border border-rose-200 text-rose-700 px-1.5 py-0.2 text-[9px] font-bold">
-                                                Hemat Rp {{ number_format($hemat, 0, ',', '.') }}
-                                            </span>
-                                        @endif
-                                    </div>
-                                </div>
-                            </a>
+                            <div class="{{ $popupCount === 1 ? 'w-full max-w-[270px]' : 'w-[220px] shrink-0 snap-start sm:w-auto sm:shrink' }}"
+                                @click="if ($event.target.closest('a')) { trackClick('product', @js($p->name)); skipNextLoad(); }">
+                                <x-product-card :product="$p" />
+                            </div>
                         @endforeach
                     </div>
                 @endif
