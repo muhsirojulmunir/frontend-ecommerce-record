@@ -522,8 +522,17 @@
                                             <img src="{{ $fotoWarna }}" alt="{{ $namaWarna }}" loading="lazy"
                                                 onerror="this.onerror=null; this.style.display='none';">
                                         @elseif(!empty($color['color_hex']))
-                                            {{-- Belum ada foto: pakai kode warnanya --}}
-                                            <span class="pilih-warna-blok" style="background: {{ $color['color_hex'] }}"></span>
+                                            {{-- Belum ada foto: pakai kode warnanya (1, 2, atau 3 warna) --}}
+                                            @php
+                                                $hexList = array_values(array_filter(array_map('trim', explode(',', $color['color_hex'])), fn ($h) => (bool) preg_match('/^#[0-9a-fA-F]{6}$/', $h)));
+                                                $blokBg = match (count($hexList)) {
+                                                    0 => $color['color_hex'],
+                                                    1 => $hexList[0],
+                                                    2 => "linear-gradient(135deg, {$hexList[0]} 50%, {$hexList[1]} 50%)",
+                                                    default => "linear-gradient(135deg, {$hexList[0]} 0% 33.33%, {$hexList[1]} 33.33% 66.66%, {$hexList[2]} 66.66% 100%)",
+                                                };
+                                            @endphp
+                                            <span class="pilih-warna-blok" style="background: {{ $blokBg }}"></span>
                                         @else
                                             {{-- Belum ada foto & belum ada kode warna: pakai huruf awal --}}
                                             <span class="pilih-warna-huruf">{{ mb_strtoupper(mb_substr($namaWarna, 0, 1)) }}</span>

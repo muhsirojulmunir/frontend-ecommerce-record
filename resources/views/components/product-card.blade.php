@@ -32,6 +32,17 @@
             return 'linear-gradient(135deg, #f59e0b 0%, #b45309 100%)';
         }
 
+        $dbHexes = array_values(array_filter(
+            array_map('trim', explode(',', (string) $dbHex)),
+            static fn ($h) => (bool) preg_match('/^#[0-9a-fA-F]{6}$/', $h)
+        ));
+        if (count($dbHexes) === 2) {
+            return "linear-gradient(135deg, {$dbHexes[0]} 50%, {$dbHexes[1]} 50%)";
+        }
+        if (count($dbHexes) >= 3) {
+            return "linear-gradient(135deg, {$dbHexes[0]} 0% 33.33%, {$dbHexes[1]} 33.33% 66.66%, {$dbHexes[2]} 66.66% 100%)";
+        }
+
         $parts = preg_split('/[\s\/,&+\-]+/', $lower, -1, PREG_SPLIT_NO_EMPTY) ?: [];
         $hexes = [];
         foreach ($parts as $p) {
@@ -44,10 +55,10 @@
         if (count($hexes) >= 2) {
             return "linear-gradient(135deg, {$hexes[0]} 50%, {$hexes[1]} 50%)";
         }
-        if (filled($dbHex)) {
-            return $dbHex;
+        if (count($dbHexes) === 1 && strtoupper($dbHexes[0]) !== '#CCCCCC') {
+            return $dbHexes[0];
         }
-        return $hexes[0] ?? '#cbd5e1';
+        return $hexes[0] ?? ($dbHexes[0] ?? '#cbd5e1');
     };
 
     $coverUrl = $product->image_url;
