@@ -19,19 +19,22 @@
 
 <div x-data="{
         open: false,
-        storageKey: 'record_trust_popup_closed_v1',
+        skipOnceKey: 'record_trust_popup_skip_once',
         init() {
-            let closed = false;
+            let skipOnce = false;
             try {
-                closed = !!sessionStorage.getItem(this.storageKey);
+                if (sessionStorage.getItem(this.skipOnceKey)) {
+                    skipOnce = true;
+                    sessionStorage.removeItem(this.skipOnceKey);
+                }
             } catch (e) {}
 
-            if (!closed) {
+            if (!skipOnce) {
                 this.open = true;
             }
         },
-        markSeen() {
-            try { sessionStorage.setItem(this.storageKey, '1'); } catch (e) {}
+        skipNextLoad() {
+            try { sessionStorage.setItem(this.skipOnceKey, '1'); } catch (e) {}
         },
         trackClick(action, productName = '') {
             try {
@@ -45,7 +48,6 @@
         },
         closeModal() {
             this.open = false;
-            this.markSeen();
         }
     }"
     @keydown.escape.window="if (open) closeModal()">
@@ -135,7 +137,7 @@
                                 $hasDisc = $hemat > 0 && $finalPrice < $oriPrice;
                             @endphp
                             <a href="{{ route('products.show', $p->slug) }}"
-                                @click="trackClick('product', @js($p->name)); markSeen()"
+                                @click="trackClick('product', @js($p->name)); skipNextLoad()"
                                 class="flex flex-col rounded-xl border border-slate-200 hover:border-[#1B3A6B] bg-white overflow-hidden shadow-xs hover:shadow-md transition group">
                                 <div class="relative aspect-[4/3] w-full bg-slate-100 overflow-hidden">
                                     <img src="{{ $p->image_url }}" alt="{{ $p->name }}"
