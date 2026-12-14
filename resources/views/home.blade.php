@@ -618,7 +618,7 @@
         @endonce
     @endif
 
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-16 pb-16">
+    <div class="max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 space-y-16 pb-16">
 
         {{-- ===== KOLEKSI UNGGULAN ===== --}}
         @if($featuredProducts->isNotEmpty())
@@ -628,7 +628,7 @@
                     <div class="h-1 w-20 bg-accent mx-auto mt-2"></div>
                 </div>
 
-                <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-6">
+                <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
                     @foreach($featuredProducts as $product)
                         <x-product-card :product="$product" />
                     @endforeach

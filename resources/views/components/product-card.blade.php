@@ -4,26 +4,50 @@
     $discountEndsAt = $product->activeDiscount?->ends_at;
     $discountEndsAtTimestamp = $discountEndsAt ? $discountEndsAt->timestamp : null;
 
-    // Peta fallback warna bila color_hex belum diisi di database
-    $fallbackHex = static function (?string $name): string {
-        $n = strtolower(trim((string) $name));
+    // Peta warna kata tunggal (untuk warna tunggal maupun kombinasi dua warna seperti "Hitam Putih")
+    $tokenToHex = static function (string $token): ?string {
+        $t = strtolower(trim($token));
         return match (true) {
-            str_contains($n, 'hitam') || str_contains($n, 'black')     => '#1e293b',
-            str_contains($n, 'putih') || str_contains($n, 'white')     => '#f8fafc',
-            str_contains($n, 'maroon') || str_contains($n, 'burgundy') => '#7f1d1d',
-            str_contains($n, 'merah') || str_contains($n, 'red')       => '#dc2626',
-            str_contains($n, 'navy')                                   => '#1e3a8a',
-            str_contains($n, 'biru') || str_contains($n, 'blue')       => '#2563eb',
-            str_contains($n, 'abu') || str_contains($n, 'grey') || str_contains($n, 'gray') => '#64748b',
-            str_contains($n, 'coklat') || str_contains($n, 'brown')    => '#78350f',
-            str_contains($n, 'hijau') || str_contains($n, 'green')     => '#15803d',
-            str_contains($n, 'pink')                                   => '#ec4899',
-            str_contains($n, 'kuning') || str_contains($n, 'yellow')   => '#eab308',
-            str_contains($n, 'cream') || str_contains($n, 'beige') || str_contains($n, 'khaki') || str_contains($n, 'mocca') => '#e7dcc8',
-            str_contains($n, 'ungu') || str_contains($n, 'purple')     => '#7e22ce',
-            str_contains($n, 'orange') || str_contains($n, 'oranye')   => '#ea580c',
-            default                                                    => '#cbd5e1',
+            str_contains($t, 'hitam') || str_contains($t, 'black')     => '#1e293b',
+            str_contains($t, 'putih') || str_contains($t, 'white')     => '#f8fafc',
+            str_contains($t, 'maroon') || str_contains($t, 'burgundy') => '#7f1d1d',
+            str_contains($t, 'merah') || str_contains($t, 'red')       => '#dc2626',
+            str_contains($t, 'navy')                                   => '#1e3a8a',
+            str_contains($t, 'biru') || str_contains($t, 'blue')       => '#2563eb',
+            str_contains($t, 'abu') || str_contains($t, 'grey') || str_contains($t, 'gray') => '#64748b',
+            str_contains($t, 'coklat') || str_contains($t, 'brown')    => '#78350f',
+            str_contains($t, 'hijau') || str_contains($t, 'green')     => '#15803d',
+            str_contains($t, 'pink')                                   => '#ec4899',
+            str_contains($t, 'kuning') || str_contains($t, 'yellow')   => '#eab308',
+            str_contains($t, 'cream') || str_contains($t, 'beige') || str_contains($t, 'khaki') || str_contains($t, 'mocca') => '#e7dcc8',
+            str_contains($t, 'ungu') || str_contains($t, 'purple')     => '#7e22ce',
+            str_contains($t, 'orange') || str_contains($t, 'oranye')   => '#ea580c',
+            default                                                    => null,
         };
+    };
+
+    $swatchBackground = static function (?string $name, ?string $dbHex) use ($tokenToHex): string {
+        $lower = strtolower(trim((string) $name));
+        if (str_contains($lower, 'mystery')) {
+            return 'linear-gradient(135deg, #f59e0b 0%, #b45309 100%)';
+        }
+
+        $parts = preg_split('/[\s\/,&+\-]+/', $lower, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        $hexes = [];
+        foreach ($parts as $p) {
+            if ($h = $tokenToHex($p)) {
+                $hexes[] = $h;
+            }
+        }
+        $hexes = array_values(array_unique($hexes));
+
+        if (count($hexes) >= 2) {
+            return "linear-gradient(135deg, {$hexes[0]} 50%, {$hexes[1]} 50%)";
+        }
+        if (filled($dbHex)) {
+            return $dbHex;
+        }
+        return $hexes[0] ?? '#cbd5e1';
     };
 
     $coverUrl = $product->image_url;
@@ -45,7 +69,7 @@
         ->unique('color')
         ->map(fn ($v) => [
             'name' => $v->color,
-            'hex'  => filled($v->color_hex) ? $v->color_hex : $fallbackHex($v->color),
+            'bg'   => $swatchBackground($v->color, $v->color_hex),
             'img'  => $colorImageMap[$v->color] ?? $coverUrl,
         ])
         ->values()
@@ -70,14 +94,14 @@
     ])->values()->all();
 
     // Pilihan awal: varian pertama yang masih punya stok
-    $firstAvailable = $variants->first(fn ($v) => (int) $v->stock > 0) ?? $variants->first();
-    $initialColor   = $firstAvailable?->color ?? ($colorList[0]['name'] ?? '');
-    $initialSize    = $firstAvailable?->size ?? ($sizeList[0] ?? '');
+    $firstAvailable   = $variants->first(fn ($v) => (int) $v->stock > 0) ?? $variants->first();
+    $initialColor     = $firstAvailable?->color ?? ($colorList[0]['name'] ?? '');
+    $initialSize      = $firstAvailable?->size ?? ($sizeList[0] ?? '');
     $initialVariantId = $firstAvailable?->id ?? '';
-    $initialImg     = $colorImageMap[$initialColor] ?? $coverUrl;
+    $initialImg       = $colorImageMap[$initialColor] ?? $coverUrl;
 @endphp
 
-<div class="bg-white border border-gray-200/90 rounded-2xl shadow-xs hover:shadow-lg transition-all duration-300 flex flex-col group relative p-3 sm:p-4"
+<div class="bg-white border border-gray-200/90 rounded-2xl shadow-xs hover:shadow-lg transition-all duration-300 flex flex-col group relative p-3 sm:p-3.5"
      x-data="{
         imgLoaded: false,
         activeImage: @js($initialImg),
@@ -252,8 +276,8 @@
             loading="lazy">
     </a>
 
-    <!-- Product Info (Left-aligned clean hierarchy) -->
-    <div class="flex-grow flex flex-col justify-between text-left space-y-2.5">
+    <!-- Product Info (rapat & rapi tanpa celah kosong di tengah) -->
+    <div class="flex-grow flex flex-col text-left">
         <div class="space-y-1.5">
             <p class="text-[9px] sm:text-[10px] uppercase font-bold tracking-wider text-slate-400">
                 {{ $product->category->name }}
@@ -277,53 +301,51 @@
                 </a>
             @endif
 
-            <!-- Price + Hemat Pill -->
-            <div class="flex flex-wrap items-baseline gap-1.5 pt-0.5">
-                <span class="text-sm sm:text-base font-black text-slate-900"
+            <!-- Price + Strikethrough + Hemat Pill (1 baris) -->
+            <div class="flex items-center gap-1 sm:gap-1.5 flex-nowrap overflow-hidden pt-0.5">
+                <span class="text-[13px] sm:text-[15px] font-black whitespace-nowrap shrink-0"
                       :class="discountPct > 0 ? 'text-rose-800' : 'text-slate-900'"
                       x-text="formatRp(price)">
                     {{ $product->formatted_price }}
                 </span>
 
                 <template x-if="hematAmount > 0">
-                    <span class="text-[10px] sm:text-[11px] text-slate-400 line-through" x-text="formatRp(basePrice)"></span>
+                    <span class="text-[9.5px] sm:text-[10.5px] text-slate-400 line-through whitespace-nowrap truncate min-w-0" x-text="formatRp(basePrice)"></span>
                 </template>
 
                 <template x-if="hematAmount > 0">
-                    <span class="inline-block bg-rose-50 text-rose-700 border border-rose-200/70 text-[9px] sm:text-[10px] font-bold px-2 py-0.5 rounded-full whitespace-nowrap"
+                    <span class="inline-block bg-rose-50 text-rose-700 border border-rose-200/70 text-[8.5px] sm:text-[9.5px] font-bold px-1.5 py-0.5 rounded-full whitespace-nowrap shrink-0"
                           x-text="formatHemat(hematAmount)"></span>
                 </template>
             </div>
-        </div>
 
-        <div class="space-y-2.5 pt-1">
-            <!-- Color Swatches -->
+            <!-- Dual-Tone Color Swatches (1 baris bersama nama warna) -->
             @if(! empty($colorList))
-                <div class="flex items-center gap-2 flex-wrap">
-                    <div class="flex items-center gap-1.5">
+                <div class="flex items-center gap-1.5 flex-nowrap min-w-0 pt-1">
+                    <div class="flex items-center gap-1.5 shrink-0">
                         <template x-for="c in colors" :key="c.name">
                             <button type="button"
                                 @click="selectColor(c)"
                                 :title="c.name"
                                 :aria-label="'Pilih warna ' + c.name"
-                                class="w-5 h-5 rounded-full border border-black/15 transition-all cursor-pointer shrink-0"
-                                :class="selectedColor === c.name ? 'ring-2 ring-offset-2 ring-slate-900 scale-105' : 'hover:scale-105 opacity-85 hover:opacity-100'"
-                                :style="'background-color:' + c.hex">
+                                class="w-4 h-4 sm:w-[18px] sm:h-[18px] rounded-full border border-black/20 transition-all cursor-pointer shrink-0"
+                                :class="selectedColor === c.name ? 'ring-2 ring-offset-1 ring-slate-900 scale-105' : 'hover:scale-105 opacity-85 hover:opacity-100'"
+                                :style="'background:' + c.bg">
                             </button>
                         </template>
                     </div>
-                    <span class="text-[10px] sm:text-[11px] font-medium text-slate-500 truncate" x-text="selectedColor"></span>
+                    <span class="text-[10px] sm:text-[11px] font-medium text-slate-500 truncate min-w-0" x-text="selectedColor"></span>
                 </div>
             @endif
 
             <!-- Size Pills -->
             @if(! empty($sizeList))
-                <div class="flex flex-wrap gap-1.5">
+                <div class="flex flex-wrap gap-1 pt-0.5">
                     @foreach(array_slice($sizeList, 0, 5) as $sz)
                         <button type="button"
                             @click="selectSize(@js((string) $sz))"
                             :disabled="sizeStock(@js((string) $sz)) <= 0"
-                            class="px-2 py-0.5 sm:py-1 rounded-lg border text-[10px] font-bold transition cursor-pointer disabled:opacity-40 disabled:line-through disabled:cursor-not-allowed"
+                            class="px-1.5 sm:px-2 py-0.5 rounded-lg border text-[10px] font-bold transition cursor-pointer disabled:opacity-40 disabled:line-through disabled:cursor-not-allowed"
                             :class="selectedSize === @js((string) $sz)
                                 ? 'border-slate-900 bg-slate-900/5 text-slate-900 ring-1 ring-slate-900/20'
                                 : 'border-gray-200 bg-white text-slate-600 hover:border-gray-400'">
@@ -331,14 +353,16 @@
                         </button>
                     @endforeach
                     @if(count($sizeList) > 5)
-                        <a :href="detailUrl" class="px-2 py-0.5 sm:py-1 rounded-lg border border-dashed border-gray-300 text-[10px] font-semibold text-slate-500 hover:text-primary">
+                        <a :href="detailUrl" class="px-1.5 sm:px-2 py-0.5 rounded-lg border border-dashed border-gray-300 text-[10px] font-semibold text-slate-500 hover:text-primary">
                             +{{ count($sizeList) - 5 }}
                         </a>
                     @endif
                 </div>
             @endif
+        </div>
 
-            <!-- Free Ongkir Badge -->
+        <!-- Bottom Action Block (sejajar rapi di bawah semua kartu) -->
+        <div class="mt-auto pt-3 space-y-2">
             @if(isset($campaignVoucher) && $campaignVoucher && $campaignVoucher->appliesToProduct($product))
                 @php
                     $labelKlaim = $campaignVoucher->isFreeShipping()
@@ -353,7 +377,6 @@
                 </div>
             @endif
 
-            <!-- Action Button -->
             @if(!$product->isInStock())
                 <button disabled class="w-full bg-gray-200 text-gray-400 text-[11px] sm:text-xs font-bold py-2 sm:py-2.5 rounded-xl uppercase tracking-wide cursor-not-allowed">
                     STOK HABIS
@@ -370,7 +393,6 @@
 
 @once
 <style>
-    /* Loading Skeleton Shimmer */
     @keyframes kartu-skeleton-wave {
         0%   { background-position: 200% 0; }
         100% { background-position: -200% 0; }
@@ -449,12 +471,12 @@
     }
 
     @media (min-width: 640px) {
-        .kartu-badge-wrap { top: 16px; left: 16px; }
+        .kartu-badge-wrap { top: 14px; left: 14px; }
         .kartu-countdown-badge { font-size: 9px; padding: 2.5px 7px; gap: 4px; }
         .kartu-countdown-icon { width: 11px; height: 11px; }
         .kartu-countdown-label { font-size: 8.5px; }
         .kartu-countdown-label-desktop { display: inline; }
-        .kartu-cart-wrap { top: 16px; right: 16px; }
+        .kartu-cart-wrap { top: 14px; right: 14px; }
         .kartu-cart-btn { width: 34px; height: 34px; }
         .kartu-cart-btn svg { width: 16px; height: 16px; }
     }
