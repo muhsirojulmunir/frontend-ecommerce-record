@@ -19,33 +19,19 @@
 
 <div x-data="{
         open: false,
-        storageKey: 'record_trust_popup_seen_v1',
-        timer: null,
+        storageKey: 'record_trust_popup_closed_v1',
         init() {
+            let closed = false;
             try {
-                if (localStorage.getItem(this.storageKey)) return;
+                closed = !!sessionStorage.getItem(this.storageKey);
             } catch (e) {}
 
-            const showOnce = () => {
-                if (this.open) return;
+            if (!closed) {
                 this.open = true;
-                this.markSeen();
-                window.removeEventListener('scroll', onScroll);
-                if (this.timer) clearTimeout(this.timer);
-            };
-
-            const onScroll = () => {
-                const docH = document.documentElement.scrollHeight - window.innerHeight;
-                if (docH > 0 && (window.scrollY / docH) >= 0.35) {
-                    showOnce();
-                }
-            };
-
-            this.timer = setTimeout(showOnce, 6000);
-            window.addEventListener('scroll', onScroll, { passive: true });
+            }
         },
         markSeen() {
-            try { localStorage.setItem(this.storageKey, '1'); } catch (e) {}
+            try { sessionStorage.setItem(this.storageKey, '1'); } catch (e) {}
         },
         closeModal() {
             this.open = false;
@@ -54,16 +40,18 @@
     }"
     @keydown.escape.window="if (open) closeModal()">
 
-    {{-- Floating Trust Pill (Pojok Kiri Bawah, di bawah z-index toast pembelian) --}}
+    {{-- Floating Trust Pill (Samping Kanan, di atas tombol stopwatch) --}}
     <button type="button"
+        x-cloak
+        x-show="!open"
         @click="open = true"
         aria-label="Info Jaminan Resmi & Harga Termurah"
-        class="fixed bottom-4 left-3 sm:left-6 sm:bottom-6 z-40 inline-flex items-center gap-2 rounded-full bg-[#1B3A6B] hover:bg-[#142c52] text-white px-3.5 py-2 shadow-lg border border-white/15 text-xs font-semibold transition-transform hover:scale-[1.03] active:scale-95">
+        class="fixed right-3 bottom-24 sm:right-6 sm:bottom-24 z-40 inline-flex items-center gap-2 rounded-full bg-[#1B3A6B] hover:bg-[#142c52] text-white px-3.5 py-2 shadow-lg border border-white/15 text-xs font-semibold transition-transform hover:scale-[1.03] active:scale-95">
         <span class="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-500 text-white text-[10px]">
             <i class="fas fa-shield-alt"></i>
         </span>
         <span class="leading-tight text-left">
-            <span class="block text-[10px] text-blue-200 font-medium">Official Brand</span>
+            <span class="block text-[10px] text-blue-200 font-medium">100% Original</span>
             <span>Ada di Ramayana</span>
         </span>
     </button>
@@ -105,7 +93,7 @@
                     Harga Termurah Hanya di Website Resmi
                 </h3>
                 <p class="mt-0.5 text-[11px] text-blue-100">
-                    100% Original Ramayana Dept. Store • Lebih hemat tanpa potongan admin marketplace.
+                    100% Barang Original • Lebih hemat tanpa potongan admin marketplace.
                 </p>
             </div>
 
@@ -120,7 +108,7 @@
                         <i class="fas fa-tags text-[10px]"></i> 0% Biaya Admin Web
                     </span>
                     <span class="inline-flex items-center gap-1 rounded-full bg-amber-50 text-amber-700 border border-amber-100 px-2.5 py-1">
-                        <i class="fas fa-shield-alt text-[10px]"></i> VA Resmi &amp; Resi Otomatis
+                        <i class="fas fa-shield-alt text-[10px]"></i> Garansi Paket Aman &amp; Resi Resmi
                     </span>
                 </div>
 
