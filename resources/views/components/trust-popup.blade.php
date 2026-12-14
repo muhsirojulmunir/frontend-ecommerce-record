@@ -133,13 +133,13 @@
                     <span class="inline-flex items-center gap-1 rounded-full bg-blue-50 text-[#1B3A6B] border border-blue-100 px-2 py-0.5">
                         <i class="fas fa-store text-[9px]"></i> Gerai Ramayana se-Indonesia
                     </span>
-                    <span class="inline-flex items-center gap-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-100 px-2 py-0.5">
+                    <span class="inline-flex items-center gap-1 rounded-full bg-blue-50 text-[#1B3A6B] border border-blue-100 px-2 py-0.5">
                         <i class="fas fa-tags text-[9px]"></i> 0% Biaya Admin Web
                     </span>
-                    <span class="inline-flex items-center gap-1 rounded-full bg-amber-50 text-amber-700 border border-amber-100 px-2 py-0.5">
+                    <span class="inline-flex items-center gap-1 rounded-full bg-blue-50 text-[#1B3A6B] border border-blue-100 px-2 py-0.5">
                         <i class="fas fa-shield-alt text-[9px]"></i> Garansi Paket Aman
                     </span>
-                    <span class="inline-flex items-center gap-1 rounded-full bg-rose-50 text-rose-700 border border-rose-100 px-2 py-0.5">
+                    <span class="inline-flex items-center gap-1 rounded-full bg-blue-50 text-[#1B3A6B] border border-blue-100 px-2 py-0.5">
                         <i class="fas fa-truck text-[9px]"></i> Gratis Ongkir
                     </span>
                 </div>
