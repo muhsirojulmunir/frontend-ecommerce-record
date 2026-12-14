@@ -1,6 +1,20 @@
 @php
-    $shopeeUrl = 'https://shopee.co.id/search?keyword=record%20shoes';
+    $shopeeUrl = 'https://shopee.co.id/recordshoesofficial';
     $tiktokUrl = 'https://www.tiktok.com/@recordshoesofficial_id';
+
+    $rawPopupIds = \Illuminate\Support\Facades\DB::table('website_settings')
+        ->where('key', 'trust_popup_product_ids')
+        ->value('value');
+    $popupIds = array_values(array_filter(array_map('intval', json_decode($rawPopupIds ?: '[]', true) ?: [])));
+
+    $popupProducts = count($popupIds)
+        ? \App\Models\Product::query()
+            ->whereIn('id', $popupIds)
+            ->where('status', 'active')
+            ->with(['activeDiscount', 'variants.activeDiscount'])
+            ->take(4)
+            ->get()
+        : collect();
 @endphp
 
 <div x-data="{
@@ -73,7 +87,7 @@
             x-transition:leave="transition ease-in duration-150"
             x-transition:leave-start="opacity-100 scale-100 translate-y-0"
             x-transition:leave-end="opacity-0 scale-95 translate-y-2"
-            class="relative w-full max-w-md rounded-2xl bg-white shadow-2xl border border-slate-100 overflow-hidden">
+            class="relative w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl bg-white shadow-2xl border border-slate-100">
 
             {{-- Header --}}
             <div class="bg-gradient-to-r from-[#1B3A6B] to-[#264d8c] px-5 pt-5 pb-4 text-white">
@@ -132,6 +146,44 @@
                         </p>
                     </div>
                 </div>
+
+                {{-- Produk Pilihan Harga Web (diatur dari Kelola Produk admin) --}}
+                @if($popupProducts->isNotEmpty())
+                    <div class="pt-1">
+                        <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2">
+                            Pilihan Produk Harga Termurah Web
+                        </p>
+                        <div class="grid grid-cols-2 gap-2">
+                            @foreach($popupProducts as $p)
+                                @php
+                                    $vFirst = $p->variants->firstWhere('stock', '>', 0) ?? $p->variants->first();
+                                    $oriPrice = (float) ($vFirst?->price ?? $p->base_price ?? 0);
+                                    $finalPrice = (float) ($vFirst?->final_price ?? $p->final_price ?? $oriPrice);
+                                    $hasDisc = $finalPrice > 0 && $finalPrice < $oriPrice;
+                                @endphp
+                                <a href="{{ route('products.show', $p->slug) }}"
+                                    @click="markSeen()"
+                                    class="flex items-center gap-2 rounded-xl border border-slate-200 hover:border-[#1B3A6B] bg-white p-2 transition group">
+                                    <img src="{{ $p->image_url }}" alt="{{ $p->name }}"
+                                        class="w-11 h-11 rounded-lg object-cover bg-slate-100 flex-shrink-0">
+                                    <div class="min-w-0 flex-1">
+                                        <p class="text-[11px] font-bold text-slate-800 group-hover:text-[#1B3A6B] line-clamp-1">
+                                            {{ $p->name }}
+                                        </p>
+                                        @if($hasDisc)
+                                            <p class="text-[10px] text-slate-400 line-through leading-tight">
+                                                Rp {{ number_format($oriPrice, 0, ',', '.') }}
+                                            </p>
+                                        @endif
+                                        <p class="text-xs font-extrabold text-rose-600 leading-tight">
+                                            Rp {{ number_format($finalPrice, 0, ',', '.') }}
+                                        </p>
+                                    </div>
+                                </a>
+                            @endforeach
+                        </div>
+                    </div>
+                @endif
 
                 {{-- CTA Utama --}}
                 <button type="button"
