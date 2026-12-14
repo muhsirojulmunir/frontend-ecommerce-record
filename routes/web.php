@@ -24,6 +24,7 @@ use Illuminate\Support\Facades\Route;
 // Pelacakan kunjungan unik terverifikasi manusia & durasi atensi seksi website (dwell time)
 Route::post('/track/visit', [TrackingController::class, 'recordHumanVisit'])->name('track.visit');
 Route::post('/track/dwell', [TrackingController::class, 'recordSectionDwell'])->name('track.dwell');
+Route::post('/track/trust-popup', [TrackingController::class, 'recordTrustPopupClick'])->name('track.trust-popup');
 
 Route::get('/', [HomeController::class, 'index'])->name('home');
 

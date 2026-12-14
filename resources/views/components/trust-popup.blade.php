@@ -33,6 +33,16 @@
         markSeen() {
             try { sessionStorage.setItem(this.storageKey, '1'); } catch (e) {}
         },
+        trackClick(action, productName = '') {
+            try {
+                fetch('/track/trust-popup', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                    body: JSON.stringify({ action, product_name: productName }),
+                    keepalive: true
+                }).catch(() => {});
+            } catch (e) {}
+        },
         closeModal() {
             this.open = false;
             this.markSeen();
@@ -125,7 +135,7 @@
                                 $hasDisc = $hemat > 0 && $finalPrice < $oriPrice;
                             @endphp
                             <a href="{{ route('products.show', $p->slug) }}"
-                                @click="markSeen()"
+                                @click="trackClick('product', @js($p->name)); markSeen()"
                                 class="flex flex-col rounded-xl border border-slate-200 hover:border-[#1B3A6B] bg-white overflow-hidden shadow-xs hover:shadow-md transition group">
                                 <div class="relative aspect-[4/3] w-full bg-slate-100 overflow-hidden">
                                     <img src="{{ $p->image_url }}" alt="{{ $p->name }}"
@@ -165,7 +175,7 @@
 
                 {{-- CTA Utama --}}
                 <button type="button"
-                    @click="closeModal()"
+                    @click="trackClick('continue_web'); closeModal()"
                     class="w-full mt-1 rounded-xl bg-[#1B3A6B] hover:bg-[#142c52] text-white font-bold text-sm py-3 px-4 shadow-md transition">
                     Lanjut Belanja di Website (Harga Termurah)
                 </button>
@@ -178,10 +188,12 @@
                     </p>
                     <div class="mt-2.5 flex items-center justify-center gap-2.5">
                         <a href="{{ $shopeeUrl }}" target="_blank" rel="noopener noreferrer"
+                            @click="trackClick('shopee')"
                             class="inline-flex items-center gap-1.5 rounded-lg border border-orange-200 bg-orange-50 hover:bg-orange-100 text-orange-700 px-3.5 py-1.5 text-xs font-bold transition">
                             <i class="fas fa-shopping-bag"></i> Shopee Official
                         </a>
                         <a href="{{ $tiktokUrl }}" target="_blank" rel="noopener noreferrer"
+                            @click="trackClick('tiktok')"
                             class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-100 hover:bg-slate-200 text-slate-800 px-3.5 py-1.5 text-xs font-bold transition">
                             <i class="fab fa-tiktok"></i> TikTok Shop
                         </a>

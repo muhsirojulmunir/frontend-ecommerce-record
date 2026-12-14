@@ -167,4 +167,46 @@ class TrackingController extends Controller
             'recorded' => $recordedCount,
         ]);
     }
+
+    /**
+     * Catat klik tombol/tautan di Pop-up Trust (Shopee, TikTok Shop, Lanjut Belanja di Web, Produk).
+     */
+    public function recordTrustPopupClick(Request $request): JsonResponse
+    {
+        if (TrafficSourceDetector::isBot((string) $request->userAgent())) {
+            return response()->json(['status' => 'ignored']);
+        }
+
+        $user = Auth::user();
+        if ($user && in_array($user->role ?? '', ['admin', 'super_admin'], true)) {
+            return response()->json(['status' => 'ignored']);
+        }
+
+        $action = (string) $request->input('action', '');
+        $productName = trim((string) $request->input('product_name', ''));
+
+        $descriptions = [
+            'shopee'       => 'Klik Shopee Official dari Pop-up Trust',
+            'tiktok'       => 'Klik TikTok Shop dari Pop-up Trust',
+            'continue_web' => 'Klik Lanjut Belanja di Website dari Pop-up Trust',
+            'product'      => 'Klik Produk dari Pop-up Trust' . ($productName !== '' ? ': ' . Str::limit($productName, 80) : ''),
+        ];
+
+        if (! isset($descriptions[$action])) {
+            return response()->json(['status' => 'invalid'], 422);
+        }
+
+        CatatAktivitas::tulis(
+            grup: 'trust_popup',
+            keterangan: $descriptions[$action],
+            subjek: null,
+            properti: array_filter([
+                'action'       => $action,
+                'product_name' => $productName !== '' ? $productName : null,
+            ]),
+            peristiwa: $action
+        );
+
+        return response()->json(['status' => 'recorded']);
+    }
 }

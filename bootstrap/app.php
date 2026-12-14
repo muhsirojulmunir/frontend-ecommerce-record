@@ -74,6 +74,7 @@ return Application::configure(basePath: dirname(__DIR__))
             // Pelacakan kunjungan & durasi atensi seksi (dwell time) dikirim via beacon/fetch keepalive
             'track/visit',
             'track/dwell',
+            'track/trust-popup',
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
