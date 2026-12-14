@@ -156,12 +156,11 @@
                     </div>
                 @endif
 
-                {{-- CTA Utama + Jaring Pengaman Marketplace ringkas --}}
-                <button type="button"
-                    @click="trackClick('continue_web'); closeModal()"
-                    class="w-full rounded-xl bg-[#1B3A6B] hover:bg-[#142c52] text-white font-bold text-xs sm:text-sm py-2.5 px-4 shadow-sm transition">
-                    Lanjut Belanja di Website (Harga Termurah)
-                </button>
+                {{-- Label Promosi (bukan tombol / tidak bisa diklik) --}}
+                <div class="w-full rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold text-xs sm:text-sm py-2.5 px-4 flex items-center justify-center gap-2 select-none pointer-events-none">
+                    <i class="fas fa-truck text-emerald-600"></i>
+                    <span>Gratis Pengiriman Seluruh Indonesia</span>
+                </div>
 
                 <div class="pt-2 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-2 text-center sm:text-left">
                     <p class="text-[10px] text-slate-500">
