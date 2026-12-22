@@ -12,21 +12,22 @@
             ->whereIn('id', $popupIds)
             ->where('status', 'active')
             ->with(['category', 'activeDiscount', 'images', 'variants.activeDiscount'])
-            ->take(4)
+            ->inRandomOrder()
+            ->take(2)
             ->get()
         : collect();
 
     $popupCount = $popupProducts->count();
     $modalWidthClass = match ($popupCount) {
-        0, 1    => 'max-w-sm',
-        2       => 'max-w-2xl',
-        3       => 'max-w-4xl',
+        0, 1 => 'max-w-sm',
+        2 => 'max-w-2xl',
+        3 => 'max-w-4xl',
         default => 'max-w-5xl',
     };
     $gridColsClass = match ($popupCount) {
-        1       => 'flex justify-center',
-        2       => 'flex gap-3 overflow-x-auto snap-x pb-1 sm:grid sm:grid-cols-2 sm:overflow-visible',
-        3       => 'flex gap-3 overflow-x-auto snap-x pb-1 sm:grid sm:grid-cols-3 sm:overflow-visible',
+        1 => 'flex justify-center',
+        2 => 'flex gap-3 overflow-x-auto snap-x pb-1 sm:grid sm:grid-cols-2 sm:overflow-visible',
+        3 => 'flex gap-3 overflow-x-auto snap-x pb-1 sm:grid sm:grid-cols-3 sm:overflow-visible',
         default => 'flex gap-3 overflow-x-auto snap-x pb-1 sm:grid sm:grid-cols-2 lg:grid-cols-4 sm:overflow-visible',
     };
 @endphp
@@ -66,15 +67,10 @@
         closeModal() {
             this.open = false;
         }
-    }"
-    @keydown.escape.window="if (open) closeModal()">
+    }" @keydown.escape.window="if (open) closeModal()">
 
     {{-- Floating Trust Pill (Samping Kanan, di atas tombol stopwatch) --}}
-    <button type="button"
-        x-cloak
-        x-show="!open"
-        @click="open = true"
-        aria-label="Info Jaminan Resmi & Harga Termurah"
+    <button type="button" x-cloak x-show="!open" @click="open = true" aria-label="Info Jaminan Resmi & Harga Termurah"
         class="fixed right-3 bottom-24 sm:right-6 sm:bottom-24 z-40 inline-flex items-center gap-2 rounded-full bg-[#1B3A6B] hover:bg-[#142c52] text-white px-3.5 py-2 shadow-lg border border-white/15 text-xs font-semibold transition-transform hover:scale-[1.03] active:scale-95">
         <span class="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-500 text-white text-[10px]">
             <i class="fas fa-shield-alt"></i>
@@ -86,19 +82,14 @@
     </button>
 
     {{-- Pop-up Modal Trust & Harga Termurah --}}
-    <div x-cloak
-        x-show="open"
-        x-transition:enter="transition ease-out duration-200"
-        x-transition:enter-start="opacity-0"
-        x-transition:enter-end="opacity-100"
-        x-transition:leave="transition ease-in duration-150"
-        x-transition:leave-start="opacity-100"
+    <div x-cloak x-show="open" x-transition:enter="transition ease-out duration-200"
+        x-transition:enter-start="opacity-0" x-transition:enter-end="opacity-100"
+        x-transition:leave="transition ease-in duration-150" x-transition:leave-start="opacity-100"
         x-transition:leave-end="opacity-0"
         class="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-[2px]"
         @click.self="closeModal()">
 
-        <div x-show="open"
-            x-transition:enter="transition ease-out duration-200"
+        <div x-show="open" x-transition:enter="transition ease-out duration-200"
             x-transition:enter-start="opacity-0 scale-95 translate-y-2"
             x-transition:enter-end="opacity-100 scale-100 translate-y-0"
             x-transition:leave="transition ease-in duration-150"
@@ -108,15 +99,14 @@
 
             {{-- Header super ringkas --}}
             <div class="bg-gradient-to-r from-[#1B3A6B] to-[#264d8c] px-4 py-2.5 text-white">
-                <button type="button"
-                    @click="closeModal()"
-                    aria-label="Tutup pop-up"
+                <button type="button" @click="closeModal()" aria-label="Tutup pop-up"
                     class="absolute top-2.5 right-2.5 w-7 h-7 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition">
                     <i class="fas fa-times text-xs"></i>
                 </button>
 
                 <div class="pr-8 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                    <span class="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 border border-emerald-300/30 px-2 py-0.5 text-[10px] font-bold tracking-wide text-emerald-200">
+                    <span
+                        class="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 border border-emerald-300/30 px-2 py-0.5 text-[10px] font-bold tracking-wide text-emerald-200">
                         <i class="fas fa-check-circle"></i> 100% BARANG ORIGINAL
                     </span>
                     <span class="text-[11px] text-blue-100 font-medium">Ada di Ramayana Dept. Store se-Indonesia</span>
@@ -130,16 +120,20 @@
             <div class="p-3 sm:p-4 space-y-2.5">
                 {{-- Info singkat (1 baris compact) --}}
                 <div class="flex flex-wrap items-center gap-1.5 text-[10px] font-semibold">
-                    <span class="inline-flex items-center gap-1 rounded-full bg-blue-50 text-[#1B3A6B] border border-blue-100 px-2 py-0.5">
+                    <span
+                        class="inline-flex items-center gap-1 rounded-full bg-blue-50 text-[#1B3A6B] border border-blue-100 px-2 py-0.5">
                         <i class="fas fa-store text-[9px]"></i> Gerai Ramayana se-Indonesia
                     </span>
-                    <span class="inline-flex items-center gap-1 rounded-full bg-blue-50 text-[#1B3A6B] border border-blue-100 px-2 py-0.5">
+                    <span
+                        class="inline-flex items-center gap-1 rounded-full bg-blue-50 text-[#1B3A6B] border border-blue-100 px-2 py-0.5">
                         <i class="fas fa-tags text-[9px]"></i> 0% Biaya Admin Web
                     </span>
-                    <span class="inline-flex items-center gap-1 rounded-full bg-blue-50 text-[#1B3A6B] border border-blue-100 px-2 py-0.5">
+                    <span
+                        class="inline-flex items-center gap-1 rounded-full bg-blue-50 text-[#1B3A6B] border border-blue-100 px-2 py-0.5">
                         <i class="fas fa-shield-alt text-[9px]"></i> Garansi Paket Aman
                     </span>
-                    <span class="inline-flex items-center gap-1 rounded-full bg-blue-50 text-[#1B3A6B] border border-blue-100 px-2 py-0.5">
+                    <span
+                        class="inline-flex items-center gap-1 rounded-full bg-blue-50 text-[#1B3A6B] border border-blue-100 px-2 py-0.5">
                         <i class="fas fa-truck text-[9px]"></i> Gratis Ongkir
                     </span>
                 </div>
@@ -157,12 +151,14 @@
                 @endif
 
                 {{-- Label Promosi (bukan tombol / tidak bisa diklik) --}}
-                <div class="w-full rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold text-xs sm:text-sm py-2.5 px-4 flex items-center justify-center gap-2 select-none pointer-events-none">
+                <div
+                    class="w-full rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold text-xs sm:text-sm py-2.5 px-4 flex items-center justify-center gap-2 select-none pointer-events-none">
                     <i class="fas fa-truck text-emerald-600"></i>
                     <span>Gratis Pengiriman Seluruh Indonesia</span>
                 </div>
 
-                <div class="pt-2 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-2 text-center sm:text-left">
+                <div
+                    class="pt-2 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-2 text-center sm:text-left">
                     <p class="text-[10px] text-slate-500">
                         Masih ragu? Cek toko resmi kami <span class="text-slate-400">(harga ikut admin platform)</span>:
                     </p>
