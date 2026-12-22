@@ -126,7 +126,7 @@
                     </span>
                     <span
                         class="inline-flex items-center gap-1 rounded-full bg-blue-50 text-[#1B3A6B] border border-blue-100 px-2 py-0.5">
-                        <i class="fas fa-tags text-[9px]"></i> 0% Biaya Admin Web
+                        <i class="fas fa-tags text-[9px]"></i> Lebih Murah dari Shopee &amp; TikTok
                     </span>
                     <span
                         class="inline-flex items-center gap-1 rounded-full bg-blue-50 text-[#1B3A6B] border border-blue-100 px-2 py-0.5">
