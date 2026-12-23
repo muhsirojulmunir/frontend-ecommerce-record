@@ -1,6 +1,13 @@
 <x-app-layout>
-    {{-- ===== BANNER HERO (bagian atas halaman) ===== --}}
-    @if($heroBanners->isNotEmpty())
+    {{-- ===== BANNER HERO (bagian atas halaman: 3D Stage atau Slider Biasa) ===== --}}
+    @php
+        $heroBannerMode = \Illuminate\Support\Facades\DB::table('website_settings')->where('key', 'hero_banner_mode')->value('value') ?: 'slider';
+        $rawHero3d = \Illuminate\Support\Facades\DB::table('website_settings')->where('key', 'hero_3d_slides')->value('value');
+        $hasHero3d = $heroBannerMode === '3d' && !empty(json_decode($rawHero3d ?: '[]', true));
+    @endphp
+    @if($hasHero3d)
+        <x-hero-3d-stage />
+    @elseif($heroBanners->isNotEmpty())
         <div class="relative mb-12 shadow-sm group select-none" data-track-section="hero_banner" data-track-label="Hero Banner"
             x-data="{
                 {{-- slideAktif boleh mencapai totalSlide, yaitu posisi slide kembar --}}
